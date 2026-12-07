@@ -1,4 +1,7 @@
 import json
+import re
+import shutil
+import subprocess
 import os
 import time
 from contextlib import redirect_stdout
@@ -46,6 +49,116 @@ from skill_sync_sidecar.tool_status import build_device_tool_status
 
 
 class OpsStatusTest(unittest.TestCase):
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard filtering JavaScript")
+    def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension"]
+        functions = []
+        for name in names:
+            start = DASHBOARD_HTML.index("    function " + name + "(")
+            rest = DASHBOARD_HTML[start:]
+            end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", rest[1:])
+            self.assertIsNotNone(end, name)
+            functions.append(rest[:end.start() + 1])
+        script = r"""
+const assert = require('node:assert/strict');
+const text = (value) => value == null || value === '' ? '-' : String(value);
+let client = 'mac';
+const currentClientId = () => client;
+const defaults = {query:'', scope:'all', location:'all', tool:'all', central:'all', device:'all', sync:'all', quick:'all', triage:'all'};
+const filter = (items, overrides) => filterSkillInventoryItems(items, {...defaults, ...overrides}).map(i => i.skill_id);
+const items = [
+ {skill_id:'repo', scope:'global', central:{state:'published', targets:['codex','claude']}, installations:[]},
+ {skill_id:'local', scope:'project', central:{state:'unpublished'}, installations:[{device_id:'mac', tool_id:'cursor', state:'installed'}]},
+ {skill_id:'remote', scope:'device-private', central:{state:'unpublished'}, installations:[{device_id:'oc-vps', tool_id:'openclaw', state:'installed'}]},
+ {skill_id:'mixed', scope:'global', central:{state:'published', targets:['codex']}, installations:[{device_id:'mac', tool_id:'cursor'}, {device_id:'oc-vps', tool_id:'openclaw'}]},
+ {skill_id:'unreported', scope:'unclassified', central:{state:'unpublished'}, installations:[]}
+];
+const before = JSON.stringify(items);
+assert.deepEqual(filter(items, {scope:'project'}), ['local']);
+assert.deepEqual(filter(items, {scope:'device-private'}), ['remote']);
+assert.deepEqual(filter(items, {scope:'global', location:'repository', tool:'codex'}), ['repo', 'mixed']);
+assert.deepEqual(filter(items, {location:'local', tool:'cursor'}), ['local', 'mixed']);
+assert.deepEqual(filter(items, {location:'other', tool:'openclaw'}), ['remote', 'mixed']);
+// A repository declaration must never stand in for a local/other installation.
+assert.deepEqual(filter(items, {location:'local', tool:'codex'}), []);
+assert.deepEqual(filter(items, {location:'other', tool:'codex'}), []);
+assert.deepEqual(filter(items, {location:'repository', tool:'openclaw'}), []);
+assert.deepEqual(filter(items, {location:'repository', tool:'claude-code'}), ['repo']);
+assert.deepEqual(skillInventoryPresence(items[3]), {repository:true, local:true, other:true});
+assert.deepEqual(skillInventoryPresence(items[4]), {repository:false, local:false, other:false});
+assert.equal(skillScopeLabel('unclassified'), '范围未标记');
+assert.equal(JSON.stringify(items), before);
+let currentSkillInventoryQuick = 'pending', currentSkillInventoryTriage = 'publishable', currentSkillsHubView = 'pending';
+let redraws = 0;
+const controls = {'skill-inventory-scope-filter':{value:'all'},'skill-inventory-location-filter':{value:'other'},'skill-inventory-tool-filter':{value:'openclaw'}};
+const $ = (id) => controls[id];
+function renderSkillInventoryFiltered() { redraws++; }
+selectSkillDimension('scope','project');
+assert.equal(controls['skill-inventory-scope-filter'].value,'project');
+assert.equal(controls['skill-inventory-location-filter'].value,'other');
+assert.equal(controls['skill-inventory-tool-filter'].value,'openclaw');
+assert.equal(currentSkillInventoryQuick,'all');
+assert.equal(currentSkillInventoryTriage,'all');
+assert.equal(redraws,1);
+
+// Current device identity is dynamic; Windows aliases are not other devices.
+client = 'win';
+const windows = [{skill_id:'windows', scope:'project', central:{state:'unpublished'}, installations:[{device_id:'windows',tool_id:'codex'}, {device_id:'mac',tool_id:'cursor'}]}];
+assert.deepEqual(filter(windows, {location:'local',tool:'codex'}), ['windows']);
+assert.deepEqual(filter(windows, {location:'other',tool:'codex'}), []);
+assert.deepEqual(filter(windows, {location:'other',tool:'cursor'}), ['windows']);
+// Empty targets remain unknown, not all tools; removed records do not count.
+assert.equal(skillToolIdsAtLocation({central:{state:'published'}, installations:[]}, 'repository').size, 0);
+assert.equal(skillInventoryPresence({central:{state:'unpublished'}, installations:[{device_id:'win',tool_id:'codex',state:'removed'}]}).local, false);
+console.log('scope, overlapping locations, tool-location relation, current-device identity, missing data and immutability verified');
+"""
+        done = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard loading JavaScript")
+    def test_dashboard_load_failure_preserves_last_result_and_stale_reads_stay_bounded(self):
+        start = DASHBOARD_HTML.index("    async function refresh(force)")
+        end = DASHBOARD_HTML.index('\n    $("refresh").addEventListener', start)
+        script = r"""
+const assert = require('node:assert/strict');
+const fields = {error:{textContent:'',style:{}},updated:{textContent:'last successful read'}};
+const $ = (id) => fields[id];
+let mode = 'error', rendered = 0, forced = 0;
+function render(status) { rendered++; }
+async function fetch(url) {
+  if (url.includes('refresh=1')) forced++;
+  return {ok:true,json:async () => mode === 'error' ? {error:'certificate has expired'} : {dashboard:{skill_inventory:{items:[]}},summary_cache:{state:'stale'}}};
+}
+(async () => {
+  await refresh(false);
+  assert.equal(rendered,0); // A failed source never becomes an apparently empty inventory.
+  assert.equal(fields.error.title,'certificate has expired');
+  assert.equal(fields.error.textContent.includes('certificate'),false);
+  mode = 'stale';
+  await refresh(false);
+  assert.equal(rendered,1);
+  assert.equal(forced,0); // The server's existing background refresh keeps the request bounded.
+  assert.equal(fields.updated.textContent.includes('最近上报'),true);
+})().catch(error => { console.error(error); process.exitCode=1; });
+"""
+        done = subprocess.run([shutil.which("node"), "-e", DASHBOARD_HTML[start:end] + script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_skill_dimensions_are_visible_and_installation_controls_stay_in_details(self):
+        self.assertIn('aria-label="Skill 主要分类"', DASHBOARD_HTML)
+        for dimension in ("scope", "location", "tool"):
+            self.assertIn('data-dimension="' + dimension + '"', DASHBOARD_HTML)
+        for label in ("全局公共", "项目私有", "设备私有", "当前设备本地", "其他设备本地"):
+            self.assertIn(label, DASHBOARD_HTML)
+        row_start = DASHBOARD_HTML.index("    function renderSkillInventoryRow(")
+        row_end = DASHBOARD_HTML.index("    function skillInventoryToolSummary(", row_start)
+        row = DASHBOARD_HTML[row_start:row_end]
+        self.assertLess(row.index('class="skill-inventory-detail"'), row.index('class="skill-tool-matrix"'))
+        self.assertIn("skillToolCoverage(item)", row)
+        self.assertIn("skillLocationBadges(item)", row)
+
     def test_operator_executor_reports_local_device_identity(self):
         with patch.dict(os.environ, {}, clear=True):
             identity = local_device_identity()
@@ -1004,9 +1117,9 @@ class OpsStatusTest(unittest.TestCase):
             self.assertIn("保存已被拒绝；这里只重新读取 OpenClaw 最新队列。", DASHBOARD_HTML)
             self.assertIn("OpenClaw 待确认清单", DASHBOARD_HTML)
             self.assertIn("多设备待确认清单", DASHBOARD_HTML)
-            self.assertIn("状态缓存偏旧，正在重新读取实时状态", DASHBOARD_HTML)
+            self.assertIn("显示最近上报 · 正在后台更新", DASHBOARD_HTML)
             self.assertIn("refresh(true);", DASHBOARD_HTML)
-            self.assertIn("staleRefreshTimer", DASHBOARD_HTML)
+            self.assertNotIn("setTimeout(() => refresh(true), 800)", DASHBOARD_HTML)
             self.assertIn("检查", DASHBOARD_HTML)
             self.assertIn(".review-meta-item:not(:last-child)", DASHBOARD_HTML)
             self.assertIn("查看检查命令", DASHBOARD_HTML)
@@ -1295,8 +1408,8 @@ class OpsStatusTest(unittest.TestCase):
             self.assertIn("当前整理视图", DASHBOARD_HTML)
             self.assertIn("filterSkillInventoryItems", DASHBOARD_HTML)
             self.assertIn("resetSkillInventoryFilters", DASHBOARD_HTML)
-            self.assertIn("显示 ${visible.length}/${filtered.length} 个匹配项", DASHBOARD_HTML)
-            self.assertIn("筛选只影响当前视图，不会写入任何目录", DASHBOARD_HTML)
+            self.assertIn("${filtered.length} 个结果 · 共 ${items.length} 个 Skill", DASHBOARD_HTML)
+            self.assertIn("位置可重叠", DASHBOARD_HTML)
             self.assertIn("renderSkillInventory", DASHBOARD_HTML)
             self.assertIn("inventoryWithLiveLocal", DASHBOARD_HTML)
             self.assertIn("按 skill 查看", DASHBOARD_HTML)
@@ -1318,11 +1431,11 @@ class OpsStatusTest(unittest.TestCase):
             self.assertIn("未映射", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-select {\n      grid-column: 1;\n      grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-main { grid-column: 3; grid-row: 1;", DASHBOARD_HTML)
-            self.assertIn(".skill-inventory-detail {\n      grid-column: 5;\n      grid-row: 1;", DASHBOARD_HTML)
+            self.assertIn(".skill-inventory-detail { grid-column: 6; grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-detail { grid-column: 1 / -1; grid-row: 4;", DASHBOARD_HTML)
             self.assertLess(
-                DASHBOARD_HTML.index('aria-label="每个工具的 Skill 映射状态"'),
                 DASHBOARD_HTML.index('<details class="skill-inventory-detail"'),
+                DASHBOARD_HTML.index('aria-label="每个工具的 Skill 映射状态"'),
             )
             self.assertIn("查看路径和状态", DASHBOARD_HTML)
             self.assertIn("skillInventoryInstallationRows", DASHBOARD_HTML)
@@ -1339,7 +1452,7 @@ class OpsStatusTest(unittest.TestCase):
             self.assertIn("skill-inventory-row-icon", DASHBOARD_HTML)
             self.assertIn("currentDashboardTab === \"skill-list\"", DASHBOARD_HTML)
             self.assertIn("openReviewDetailsForSkill", DASHBOARD_HTML)
-            self.assertIn("去处理待确认", DASHBOARD_HTML)
+            self.assertIn("查看该 Skill 的待确认事项", DASHBOARD_HTML)
             self.assertIn("data-review-skill-id", DASHBOARD_HTML)
             self.assertIn("review-item.focused", DASHBOARD_HTML)
             self.assertIn("skill-tool-toggle", DASHBOARD_HTML)
