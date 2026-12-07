@@ -52,7 +52,7 @@ class OpsStatusTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard filtering JavaScript")
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension"]
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -111,6 +111,26 @@ assert.deepEqual(filter(windows, {location:'other',tool:'cursor'}), ['windows'])
 // Empty targets remain unknown, not all tools; removed records do not count.
 assert.equal(skillToolIdsAtLocation({central:{state:'published'}, installations:[]}, 'repository').size, 0);
 assert.equal(skillInventoryPresence({central:{state:'unpublished'}, installations:[{device_id:'win',tool_id:'codex',state:'removed'}]}).local, false);
+client = 'mac';
+// Authorship is never inferred from tool, path, Skill ID or publishing status.
+assert.equal(skillOwnership(items[3], 'local').id, 'unknown');
+const self = {...items[1], ownership:'self', project_path:'/work/a'};
+const external = {...items[3], central:{...items[3].central, ownership:'third-party'}};
+assert.deepEqual(filter([self,external], {ownership:'self'}), ['local']);
+assert.deepEqual(filter([self,external], {ownership:'third-party'}), ['mixed']);
+assert.equal(skillOwnership({...self, central:{ownership:'third-party'}},'local').id,'unknown');
+assert.deepEqual(skillProjects(self,'local'), [{id:'/work/a',name:'a',path:'/work/a'}]);
+assert.deepEqual(filter([self,external],{project:'/work/a'}), ['local']);
+assert.deepEqual(filter([self,external],{project:'unknown'}), []);
+const pathProject = {...items[1],installations:[{device_id:'mac',tool_id:'codex',path:'/work/app/.codex/skills/demo'}]};
+assert.equal(skillProjects(pathProject,'local')[0].path,'/work/app');
+client = 'win';
+const windowsProject = {...pathProject,installations:[{device_id:'win',tool_id:'codex',path:'C:\\work\\app\\.codex\\skills\\demo'}]};
+assert.equal(skillProjects(windowsProject,'local')[0].path,'C:/work/app');
+assert.equal(skillProjects({...pathProject,installations:[{device_id:'win',tool_id:'codex',path:'/Users/mac/.codex/skills/demo'}]},'local').length,0);
+assert.equal(skillProjects({...pathProject,installations:[{device_id:'win',tool_id:'codex',path:'/home/admin/clawd/skills/demo'}]},'local')[0].name,'clawd');
+// Identical display names are separate projects when paths differ.
+assert.equal(skillProjects({...self,projects:[{path:'/work/a/app'},{path:'/work/b/app'}]},'local').length,3);
 console.log('scope, overlapping locations, tool-location relation, current-device identity, missing data and immutability verified');
 """
         done = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script], capture_output=True, text=True)
@@ -148,9 +168,9 @@ async function fetch(url) {
 
     def test_skill_dimensions_are_visible_and_installation_controls_stay_in_details(self):
         self.assertIn('aria-label="Skill 主要分类"', DASHBOARD_HTML)
-        for dimension in ("scope", "location", "tool"):
+        for dimension in ("scope", "ownership", "project", "tool"):
             self.assertIn('data-dimension="' + dimension + '"', DASHBOARD_HTML)
-        for label in ("全局公共", "项目私有", "设备私有", "当前设备本地", "其他设备本地"):
+        for label in ("全局公共", "项目私有", "设备私有", "当前设备", "其他设备", "Skill 维护页签"):
             self.assertIn(label, DASHBOARD_HTML)
         row_start = DASHBOARD_HTML.index("    function renderSkillInventoryRow(")
         row_end = DASHBOARD_HTML.index("    function skillInventoryToolSummary(", row_start)
@@ -158,6 +178,83 @@ async function fetch(url) {
         self.assertLess(row.index('class="skill-inventory-detail"'), row.index('class="skill-tool-matrix"'))
         self.assertIn("skillToolCoverage(item)", row)
         self.assertIn("skillLocationBadges(item)", row)
+
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard tab JavaScript")
+    def test_skill_management_tabs_preserve_filters_and_publication_status(self):
+        names = ["selectSkillManagementTab", "resetSkillInventoryFilters", "skillPublication", "skillInstallationPairs", "inventoryDeviceKey", "inventoryWithLiveLocal", "mergeInventoryScope", "effectiveSkillScope"]
+        functions = []
+        for name in names:
+            start = DASHBOARD_HTML.index("    function " + name + "(")
+            end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", DASHBOARD_HTML[start + 1:])
+            functions.append(DASHBOARD_HTML[start:start + end.start() + 1])
+        script = r"""
+const assert = require('node:assert/strict');
+const currentClientId=()=>'mac',currentClientName=()=>'Mac';
+const text=(v)=>v==null||v===''?'-':String(v);
+let localWorkspaceFromExecutor=null;
+const SKILL_TAB_FILTER_IDS=['search','sort','central-filter','scope-filter','ownership-filter','project-filter','tool-filter','device-filter','sync-filter'];
+let currentSkillManagementTab='repository',currentSkillInventoryModel={items:[]};
+let currentSkillInventoryQuick='all',currentSkillInventoryTriage='all',currentSkillsHubView='all';
+const skillManagementTabFilters={};
+let selectedSkillInventoryIds=new Set(['repo-selection']),openSkillInventoryDetails=new Set(['repo-detail']);
+const controls=Object.fromEntries(SKILL_TAB_FILTER_IDS.map(key=>['skill-inventory-'+key,{value:key==='search'?'repo search':(key==='sort'?'name':'all')}]));
+controls['skill-inventory-location-filter']={value:'repository'};
+const $=(id)=>controls[id];
+const renderSkillDimensions=()=>{},renderSkillInventoryFiltered=()=>{},renderSkillInventoryTriage=()=>{},renderSkillInventoryWorkbench=()=>{},renderSkillsHubChrome=()=>{};
+global.window={lastDashboard:{}};
+selectSkillManagementTab('local');
+assert.equal(controls['skill-inventory-search'].value,'');
+assert.equal(controls['skill-inventory-location-filter'].value,'local');
+assert.equal(selectedSkillInventoryIds.size,0);assert.equal(openSkillInventoryDetails.size,0);
+controls['skill-inventory-search'].value='local search';
+controls['skill-inventory-ownership-filter'].value='self';
+selectSkillManagementTab('repository');
+assert.equal(controls['skill-inventory-search'].value,'repo search');
+assert.equal(controls['skill-inventory-ownership-filter'].value,'all');
+selectSkillManagementTab('local');
+assert.equal(controls['skill-inventory-search'].value,'local search');
+assert.equal(controls['skill-inventory-ownership-filter'].value,'self');
+resetSkillInventoryFilters();
+assert.equal(controls['skill-inventory-location-filter'].value,'local');
+assert.equal(controls['skill-inventory-search'].value,'');
+selectSkillManagementTab('other');assert.equal(controls['skill-inventory-location-filter'].value,'other');
+const item={central:{state:'published',content_hash:'aaa'},installations:[{device_id:'mac',tool_id:'codex',content_hash:'aaa'},{device_id:'oc-vps',tool_id:'openclaw',content_hash:'different'}]};
+assert.equal(skillPublication(item).label,'已发布 · 版本一致');
+item.installations.push({device_id:'mac',tool_id:'cursor',content_hash:'bbb'});
+assert.equal(skillPublication(item).kind,'changed');
+item.central={state:'unpublished'};assert.equal(skillPublication(item).kind,'unpublished');
+item.central={state:'deprecated'};assert.equal(skillPublication(item).kind,'retired');
+item.central={};assert.equal(skillPublication(item).kind,'unknown');
+item.central={state:'published',scope:'global',content_hash:'aaa'};item.skill_id='demo';item.installations=item.installations.slice(0,1);
+const before=JSON.stringify(item);
+localWorkspaceFromExecutor={tools:[{id:'codex',skill_items:[{skill_id:'demo',content_hash:'new-live-hash',ownership:'self'}]}]};
+const merged=inventoryWithLiveLocal({items:[item]}).items[0];
+assert.equal(merged.installations.length,1);
+assert.equal(merged.installations[0].content_hash,'new-live-hash');
+assert.equal(merged.installations[0].ownership,'self');
+assert.equal(skillPublication(merged).kind,'changed');
+assert.equal(JSON.stringify(item),before);
+"""
+        result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_declared_skill_management_metadata_survives_snapshot_and_peer_inventory(self):
+        from skill_sync_sidecar.dashboard import _central_snapshot_skill_items, _skill_inventory_model
+        central = {"skill_id":"shared","scope":"project","project_path":"/work/shared","ownership":"self","targets":["codex"]}
+        peer = {"skill_id":"external","scope":"project","path":"/work/vendor/skills/external","metadata":{"ownership":"third-party","project_name":"Vendor","project_path":"/work/vendor"}}
+        with TemporaryDirectory() as tmp:
+            snapshot = Path(tmp)
+            (snapshot / "index.json").write_text(json.dumps({"skills":[central]}))
+            records = _central_snapshot_skill_items(snapshot)
+        result = _skill_inventory_model([{"device_id":"mac","tools":[{"id":"codex","skill_items":[peer]}]}], central_skills=records, blocked_items=[])
+        items = {item["skill_id"]:item for item in result["items"]}
+        self.assertEqual(items["shared"]["central"]["project_path"],"/work/shared")
+        self.assertEqual(items["shared"]["central"]["ownership"],"self")
+        installation = items["external"]["installations"][0]
+        self.assertEqual(installation["ownership"],"third-party")
+        self.assertEqual(installation["project_name"],"Vendor")
+        self.assertNotIn("ownership",peer)  # Read-only transformation.
 
     def test_operator_executor_reports_local_device_identity(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -1409,7 +1506,7 @@ async function fetch(url) {
             self.assertIn("filterSkillInventoryItems", DASHBOARD_HTML)
             self.assertIn("resetSkillInventoryFilters", DASHBOARD_HTML)
             self.assertIn("${filtered.length} 个结果 · 共 ${items.length} 个 Skill", DASHBOARD_HTML)
-            self.assertIn("位置可重叠", DASHBOARD_HTML)
+            self.assertIn("同一 Skill 可出现在多个页签", DASHBOARD_HTML)
             self.assertIn("renderSkillInventory", DASHBOARD_HTML)
             self.assertIn("inventoryWithLiveLocal", DASHBOARD_HTML)
             self.assertIn("按 skill 查看", DASHBOARD_HTML)

@@ -323,3 +323,42 @@ http://100.123.208.32:8765
 ```
 
 See [nas-gateway-rollout-20260628.md](nas-gateway-rollout-20260628.md) for the root cause, deployment command, and validation record.
+
+
+### Skill management tabs and metadata
+
+The dashboard has three independent maintenance tabs: repository, current device,
+and other devices. The current device is identified by the local executor, or
+its latest report when the executor is unavailable. Each tab retains its own
+filters during the page session; switching tabs clears selections and open row
+details. Reset clears filters within the active tab. Other-device rows expose
+reported paths and tool coverage without local install/publish controls.
+
+Current-device rows distinguish repository presence from version equality:
+published, unpublished, retired, and unknown. Published records with a different
+local content hash are explicitly labelled as local differences. Missing hashes
+are not claimed to be equal.
+
+Management metadata is read-only. When snapshot or peer Skill records contain
+these fields (directly or under `metadata`), the dashboard preserves them:
+
+```json
+{
+  "ownership": "self",
+  "provenance": {"repository": "https://example.com/owner/repo"},
+  "projects": [{"id": "project-a", "name": "Project A", "path": "/work/project-a"}]
+}
+```
+
+`ownership` accepts `self` and `third-party`; absent or conflicting declarations
+remain unknown. A tool installation or repository publication is not evidence of
+authorship. This interface does not infer self ownership from an account name,
+a Skill name, or an install directory and does not rewrite Skill manifests.
+Existing reporters that do not supply these fields remain explicitly unclassified.
+
+Project-private records also accept `project`, `project_id`, `project_name`, and
+`project_path`. If none is supplied, only a project-shaped `skills/<skill>` or
+`.claude|.codex|.cursor|.agents/skills/<skill>` path can supply the enclosing project
+folder; user-level tool homes are excluded. The UI shows project names and paths,
+keeps projects with identical names at different paths separate, and includes an
+unknown-project filter. A device name or Skill name is never used as a project.
