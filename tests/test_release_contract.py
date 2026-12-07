@@ -102,6 +102,38 @@ class NasDashboardReleaseContractTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("worktree must be clean", result.stderr)
 
+    def make_gateway_override_repo(self, directory: Path):
+        repo, _ = self.make_repo(directory)
+        relative = Path("examples/docker-compose.gateway.yml")
+        after = (REPO / relative).read_text(encoding="utf-8")
+        override = '${SKILL_SYNC_GATEWAY_WEBDAV_URL:-${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}}'
+        before = after.replace(override, '${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}', 1)
+        target = repo / relative
+        target.parent.mkdir(parents=True)
+        target.write_text(before, encoding="utf-8")
+        commit(repo, "baseline Compose")
+        base = git(repo, "rev-parse", "HEAD")
+        target.write_text(after, encoding="utf-8")
+        commit(repo, "Gateway endpoint override")
+        return repo, base, target
+
+    def test_allows_gateway_url_override_and_preserves_other_services(self):
+        with TemporaryDirectory() as tmp:
+            repo, base, _ = self.make_gateway_override_repo(Path(tmp))
+            result = self.verify(repo, base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_observer_permission_change_hidden_in_gateway_override(self):
+        with TemporaryDirectory() as tmp:
+            repo, base, target = self.make_gateway_override_repo(Path(tmp))
+            content = target.read_text(encoding="utf-8")
+            self.assertIn('user: "1027:100"', content)
+            target.write_text(content.replace('user: "1027:100"', 'user: "0:0"'), encoding="utf-8")
+            commit(repo, "unrelated observer change")
+            result = self.verify(repo, base)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("beyond its single read-only URL override", result.stderr)
+
     def test_release_gate_exposes_the_narrow_profile(self):
         text = RELEASE_GATE.read_text(encoding="utf-8")
         self.assertIn("nas-dashboard-only", text)

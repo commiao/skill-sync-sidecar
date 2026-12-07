@@ -60,8 +60,8 @@ diagnostic JSON.
 
 This Gateway is read-only. For an interface-only release, use
 `scripts/verify-release.sh nas-dashboard-only` from a clean release worktree.
-That profile permits only the dashboard template, its tests, and its own
-contract/documentation files; it rejects all sync, WebDAV-write, and device
+That profile permits only the dashboard template, its tests, its own
+contract/documentation files, and the single Gateway URL override described below; it rejects all sync, WebDAV-write, and device
 operation changes. It still requires the full test suite, package smoke test,
 and post-deploy verification of the deployed commit, health endpoints, and new
 dashboard HTML markers. Existing sync review items remain visible in the
@@ -362,3 +362,22 @@ Project-private records also accept `project`, `project_id`, `project_name`, and
 folder; user-level tool homes are excluded. The UI shows project names and paths,
 keeps projects with identical names at different paths separate, and includes an
 unknown-project filter. A device name or Skill name is never used as a project.
+
+
+### Gateway-specific WebDAV endpoint
+
+`SKILL_SYNC_GATEWAY_WEBDAV_URL` optionally overrides the URL used by the read-only
+Gateway. If omitted, it falls back to `SKILL_SYNC_WEBDAV_URL`. Keep the shared
+variable unchanged when migrating only the Gateway: the Harness observer also
+uses that shared variable. Existing username/password variables are unchanged.
+
+After validating the approved endpoint with strict CA and hostname checks,
+back up the private NAS environment file, add the Gateway-specific override,
+and run Compose only for `skill-sync-gateway` with `--no-deps --no-build`.
+Verify the installed image ID, configured command, actual API inventory and
+protected container IDs/images/start times. Do not print the resolved Compose
+configuration, which includes credentials. Use `compose config --quiet` for
+validation.
+
+The NAS dashboard release contract allows exactly this one Compose substitution.
+Any other Compose change, including observer user, mounts or commands, is rejected.
