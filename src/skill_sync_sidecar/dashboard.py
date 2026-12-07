@@ -1558,6 +1558,13 @@ def _central_repository_model(status: dict, *, snapshot: Optional[dict], tools: 
     }
 
 
+def _skill_management_metadata(skill: dict) -> dict:
+    """Carry declared management metadata without guessing authorship or writing it."""
+    keys = ("ownership", "provenance", "project", "projects", "project_id", "project_name", "project_path")
+    metadata = skill.get("metadata") if isinstance(skill.get("metadata"), dict) else {}
+    return {key: skill.get(key, metadata.get(key)) for key in keys if skill.get(key, metadata.get(key)) is not None}
+
+
 def _central_snapshot_skill_items(snapshot_dir: Path, *, index: Optional[dict] = None) -> list[dict]:
     try:
         snapshot_index = index if isinstance(index, dict) else json.loads((snapshot_dir / "index.json").read_text(encoding="utf-8"))
@@ -1580,6 +1587,7 @@ def _central_snapshot_skill_items(snapshot_dir: Path, *, index: Optional[dict] =
                 "targets": skill.get("targets") or [],
                 "state": _central_skill_state(skill),
                 "lifecycle": skill.get("lifecycle") if isinstance(skill.get("lifecycle"), dict) else {},
+                **_skill_management_metadata(skill),
             }
         )
     items.sort(key=lambda item: str(item.get("skill_id") or ""))
@@ -1607,6 +1615,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
             "content_hash": skill.get("content_hash"),
             "targets": skill.get("targets") or [],
             "lifecycle": skill.get("lifecycle") if isinstance(skill.get("lifecycle"), dict) else {},
+            **_skill_management_metadata(skill),
         }
 
     for group in device_tools:
@@ -1646,6 +1655,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "path": skill.get("path"),
                         "content_hash": skill.get("content_hash"),
                         "risk_level": skill.get("risk_level"),
+                        **_skill_management_metadata(skill),
                     }
                 )
                 if skill_id not in central_ids:
@@ -6479,6 +6489,23 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skill-inventory-detail .skill-tool-matrix { display: block; }
       #skill-inventory-sort { flex: 0 1 auto; }
     }
+
+    .skill-location-tabs { display:flex; gap:8px; border-bottom:1px solid #dde4ee; margin:8px 0 0; }
+    .skill-location-tabs button { display:flex; align-items:center; gap:12px; border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; padding:13px 20px; color:#667085; font-size:15px; font-weight:650; }
+    .skill-location-tabs button[aria-selected="true"] { color:#2469cc; border-bottom-color:#3978d7; background:#f0f6ff; }
+    .skill-location-tabs button b { font-size:12px; font-weight:500; }
+    .skill-location-context { color:#6c788a; font-size:12px; margin:12px 0 16px; }
+    .skill-project-note { color:#8a94a2; font-size:11px; }
+    #skill-inventory-project-filter { max-width:min(520px,100%); min-width:160px; }
+    .skill-inventory-meta { flex-wrap:wrap; }
+    .skill-inventory-meta .skill-owner-badge.self { color:#236cbd; background:#eff6ff; border-color:#cfe1fb; }
+    .skill-inventory-meta .skill-owner-badge.third-party { color:#7456a4; background:#f7f3fc; border-color:#e3d8f2; }
+    .skill-inventory-meta .skill-owner-badge.unknown { color:#8a94a2; }
+    .skill-inventory-meta .skill-publication-badge.published { color:#168164; background:#effaf5; border-color:#c6e9dc; }
+    .skill-inventory-meta .skill-publication-badge.unpublished, .skill-inventory-meta .skill-publication-badge.changed { color:#97651b; background:#fff9ef; border-color:#eed8ad; }
+    .skill-inventory-meta .skill-project-badge { color:#795ba2; border-color:#e2d9ef; background:#f9f6ff; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .skill-inventory-detail-body [hidden] { display:none !important; }
+    @media(max-width:700px) { .skill-location-tabs { gap:0; } .skill-location-tabs button { flex:1; justify-content:center; padding:11px 6px; gap:7px; font-size:13px; } .skill-project-note { display:block; margin-top:7px; } }
   </style>
 </head>
 <body>
@@ -6691,6 +6718,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       <div id="skill-inventory-tool-overview" class="skill-inventory-tool-overview" aria-label="本机工具覆盖概览"></div>
       <div id="skill-inventory-device-tool-overview" class="skill-inventory-device-tool-overview" aria-label="多设备工具覆盖概览"></div>
       <div id="skill-inventory-triage" class="skill-inventory-triage" aria-label="未共享整理"></div>
+      <nav id="skill-location-tabs" class="skill-location-tabs" role="tablist" aria-label="Skill 维护页签"></nav>
+      <p id="skill-location-context" class="skill-location-context"></p>
       <section class="skill-inventory-filter-panel" aria-label="搜索和筛选">
         <div class="skills-toolbar-copy">
           <strong>筛选 Skills</strong>
@@ -6701,15 +6730,20 @@ DASHBOARD_HTML = r"""<!doctype html>
             <legend>适用范围</legend>
             <div id="skill-scope-options" class="skill-dimension-options" role="group" aria-label="适用范围分类"></div>
           </fieldset>
-          <fieldset class="skill-dimension" data-dimension="location">
-            <legend>分布位置</legend>
-            <div id="skill-location-options" class="skill-dimension-options" role="group" aria-label="分布位置分类"></div>
+          <fieldset class="skill-dimension" data-dimension="ownership">
+            <legend>Skill 归属</legend>
+            <div id="skill-ownership-options" class="skill-dimension-options" role="group" aria-label="Skill 归属分类"></div>
+          </fieldset>
+          <fieldset class="skill-dimension" data-dimension="project">
+            <legend>所属项目</legend>
+            <select id="skill-inventory-project-filter" aria-label="所属项目"><option value="all">全部项目</option></select>
+            <span id="skill-project-note" class="skill-project-note"></span>
           </fieldset>
           <fieldset class="skill-dimension" data-dimension="tool">
             <legend>工具</legend>
             <div id="skill-tool-options" class="skill-dimension-options" role="group" aria-label="工具分类"></div>
           </fieldset>
-          <p class="skill-dimensions-note">位置可重叠 · 工具绿色为安装记录，蓝色为仓库声明，灰色为未上报 · 设备状态以最近上报为准</p>
+          <p class="skill-dimensions-note">同一 Skill 可出现在多个页签 · 绿色为安装记录，蓝色为仓库适用声明 · 归属未声明时保留待确认</p>
         </div>
         <div class="skill-inventory-filters" aria-label="Skill 清单筛选">
           <label class="skill-search-field"><span aria-hidden="true">⌕</span><input id="skill-inventory-search" type="search" placeholder="搜索 Skills…"></label>
@@ -6726,8 +6760,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             <option value="deprecated">已废弃</option>
           </select>
           <select id="skill-inventory-location-filter" aria-label="分布位置" hidden>
-            <option value="all">全部位置</option>
-            <option value="repository">仓库</option>
+            <option value="repository" selected>仓库</option>
             <option value="local">当前设备本地</option>
             <option value="other">其他设备本地</option>
           </select>
@@ -6736,6 +6769,9 @@ DASHBOARD_HTML = r"""<!doctype html>
             <option value="global">public · 全局公共</option>
             <option value="project">private · 项目私有</option>
             <option value="device-private">设备私有</option>
+          </select>
+          <select id="skill-inventory-ownership-filter" aria-label="Skill 归属" hidden>
+            <option value="all">全部归属</option><option value="self">自研</option><option value="third-party">三方</option><option value="unknown">归属待确认</option>
           </select>
           <select id="skill-inventory-tool-filter" aria-label="工具" hidden>
             <option value="all">全部工具</option>
@@ -7138,6 +7174,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     let localWorkspaceFromExecutor = null;
     let lastLocalSkillAnalysis = null;
     let currentSkillInventoryModel = null;
+    let currentSkillManagementTab = "repository";
+    const skillManagementTabFilters = {};
+    const SKILL_TAB_FILTER_IDS = ["search", "sort", "central-filter", "scope-filter", "ownership-filter", "project-filter", "tool-filter", "device-filter", "sync-filter"];
     let currentSkillInventoryTriage = "all";
     let currentSkillInventoryQuick = "all";
     let selectedSkillInventoryIds = new Set();
@@ -8375,7 +8414,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const central = $("skill-inventory-central-filter");
       const scope = $("skill-inventory-scope-filter");
       const location = $("skill-inventory-location-filter");
-      if (location) location.value = ["repository", "local", "other"].includes(selected) ? selected : "all";
+      if (location) location.value = ["repository", "local", "other"].includes(selected) ? selected : currentSkillManagementTab;
       const sync = $("skill-inventory-sync-filter");
       if (central) central.value = selected === "publishable" ? "unpublished" : "all";
       if (scope) scope.value = selected === "project" ? "project" : "all";
@@ -8415,8 +8454,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       const pageSummary = $("skills-page-summary");
       if (pageSummary) {
         pageSummary.textContent = items.length > 0
-          ? `${items.length} 个 Skill · 按范围、位置和工具组合筛选。`
-          : "按适用范围、分布位置和工具，找到你需要的 Skill。";
+          ? `${items.length} 个 Skill · 仓库与设备分别维护，按归属、项目和工具筛选。`
+          : "仓库与设备分别维护，按归属、项目和工具查找 Skill。";
       }
       document.querySelectorAll(".skills-view-tab").forEach((button) => {
         const active = button.dataset.skillsView === currentSkillsHubView;
@@ -11735,7 +11774,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         .map((tool) => ({ tool, candidates: bulkUninstallCandidatesForTool(selectedItems, tool) }))
         .filter((entry) => entry.candidates.length > 0);
       const publishCandidates = bulkPublishCandidates(selectedItems);
-      if (items.length === 0 || selectedItems.length === 0) {
+      if (selectValue("skill-inventory-location-filter") === "other" || items.length === 0 || selectedItems.length === 0) {
         target.hidden = true;
         target.innerHTML = "";
         return;
@@ -12190,11 +12229,111 @@ DASHBOARD_HTML = r"""<!doctype html>
       return tools;
     }
 
+    function skillManagementRecords(item, location) {
+      const central = item.central || {};
+      const pairs = skillInstallationPairs(item).filter((pair) => {
+        const local = inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId());
+        return location === "local" ? local : (location === "other" ? !local : true);
+      });
+      return [item, central, ...pairs];
+    }
+
+    function skillOwnership(item, location) {
+      const declared = new Set();
+      const evidence = [];
+      skillManagementRecords(item, location).forEach((record) => {
+        const provenance = record.provenance && typeof record.provenance === "object" ? record.provenance : {};
+        const value = String(record.ownership || provenance.ownership || provenance.kind || "").toLowerCase();
+        if (["self", "self-developed", "first-party", "自研"].includes(value)) declared.add("self");
+        if (["third-party", "third_party", "external", "三方"].includes(value)) declared.add("third-party");
+        if (provenance.source || provenance.repository) evidence.push(String(provenance.source || provenance.repository));
+      });
+      const id = declared.size === 1 ? [...declared][0] : "unknown";
+      return {id, label: id === "self" ? "自研" : (id === "third-party" ? "三方" : "归属待确认"), detail: declared.size > 1 ? "来源声明存在冲突，待核实" : (evidence.join(" · ") || "以明确的归属声明为准")};
+    }
+
+    function skillProjects(item, location) {
+      if (effectiveSkillScope(item) !== "project") return [];
+      const projects = new Map();
+      const add = (value, fallbackPath) => {
+        const data = value && typeof value === "object" ? value : {name: value};
+        const path = String(data.path || fallbackPath || "").replace(/\\/g, "/").replace(/\/$/, "");
+        const name = String(data.name || (path ? path.split("/").pop() : "") || data.id || "").trim();
+        const id = String(data.id || path || name).trim();
+        if (id && name) projects.set(id, {id, name, path});
+      };
+      skillManagementRecords(item, location).forEach((record) => {
+        (Array.isArray(record.projects) ? record.projects : []).forEach((project) => add(project));
+        if (record.project || record.project_path || record.project_id || record.project_name) {
+          const project = record.project && typeof record.project === "object" ? record.project : {id: record.project_id, name: record.project_name || record.project};
+          add(project, record.project_path);
+        }
+      });
+      if (!projects.size) {
+        skillManagementRecords(item, location).forEach((record) => {
+          const path = String(record.path || "").replace(/\\/g, "/");
+          const match = path.match(/^(.*?)(?:\/(?:\.claude|\.codex|\.cursor|\.agents))?\/skills\/[^/]+\/?$/);
+          if (!match) return;
+          const root = match[1];
+          // Tool home directories are never evidence of a project.
+          if (/^(?:\/(?:Users|home)\/[^/]+|[A-Za-z]:\/Users\/[^/]+)$/.test(root) || /\/\.[^/]+$/.test(root)) return;
+          add({}, root);
+        });
+      }
+      return [...projects.values()].sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    }
+
+
+    function skillPublication(item) {
+      const central = item.central || {};
+      if (central.state === "deprecated") return {kind:"retired", label:"仓库已废弃", detail:"保留仓库记录，当前版本不可直接安装"};
+      if (central.state === "unpublished") return {kind:"unpublished", label:"未发布到仓库", detail:"最近一次仓库清单中没有此 Skill"};
+      if (central.state !== "published") return {kind:"unknown", label:"发布状态待确认", detail:"等待仓库上报"};
+      const hashes = skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId())).map((pair) => pair.content_hash);
+      const changed = central.content_hash && hashes.some((hash) => hash && hash !== central.content_hash);
+      const same = central.content_hash && hashes.length && hashes.every((hash) => hash === central.content_hash);
+      return {kind:changed ? "changed" : "published", label:changed ? "已发布 · 本机有差异" : (same ? "已发布 · 版本一致" : "已发布到仓库"), detail:changed ? "仓库已有此 Skill；本机部分工具版本与仓库不同" : (same ? "本机各工具摘要与仓库一致" : "已确认仓库记录，版本摘要不完整")};
+    }
+
+    function selectSkillManagementTab(tab) {
+      if (!["repository", "local", "other"].includes(tab) || tab === currentSkillManagementTab) return;
+      skillManagementTabFilters[currentSkillManagementTab] = Object.fromEntries(SKILL_TAB_FILTER_IDS.map((key) => [key, ($( "skill-inventory-" + key) || {}).value || ""]));
+      currentSkillManagementTab = tab;
+      $("skill-inventory-location-filter").value = tab;
+      const saved = skillManagementTabFilters[tab] || {};
+      // Build options before restoring a saved project from another tab.
+      renderSkillDimensions((currentSkillInventoryModel || {}).items || []);
+      SKILL_TAB_FILTER_IDS.forEach((key) => {
+        const control = $("skill-inventory-" + key);
+        if (control) control.value = saved[key] || (key === "search" ? "" : (key === "sort" ? "name" : "all"));
+      });
+      selectedSkillInventoryIds.clear();
+      openSkillInventoryDetails.clear();
+      currentSkillInventoryQuick = "all";
+      currentSkillInventoryTriage = "all";
+      currentSkillsHubView = "all";
+      renderSkillInventoryFiltered();
+    }
+
+    function renderSkillManagementTabs(items) {
+      const location = selectValue("skill-inventory-location-filter");
+      const loaded = currentSkillInventoryModel !== null;
+      const labels = [["repository", "仓库"], ["local", "当前设备"], ["other", "其他设备"]];
+      $("skill-location-tabs").innerHTML = labels.map(([id,label]) => `<button type="button" role="tab" id="skill-tab-${id}" aria-controls="skill-inventory-list" aria-selected="${id === location}" data-location="${id}" onclick="selectSkillManagementTab(this.dataset.location)">${label}<b>${loaded ? items.filter((item) => skillInventoryPresence(item)[id]).length : "—"}</b></button>`).join("");
+      const context = {repository:"维护共享仓库：查看发布记录、适用工具及生命周期。",local:`维护 ${currentClientName()}：查看本机安装、仓库发布状态及版本差异；操作仅作用于当前设备。`,other:"查看其他设备最近上报的安装记录；请在对应设备维护，不会从这里操作远端工具。"};
+      $("skill-location-context").textContent = context[location] || context.repository;
+      const panel = $("skill-inventory-list");
+      if (panel) { panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", "skill-tab-" + location); }
+      const scan = document.querySelector(".skills-heading-actions button");
+      if (scan) scan.hidden = location !== "local";
+    }
+
     function selectSkillDimension(dimension, value) {
-      const ids = { scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", tool: "skill-inventory-tool-filter" };
+      const ids = { scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", ownership: "skill-inventory-ownership-filter", tool: "skill-inventory-tool-filter" };
       const control = $(ids[dimension]);
       if (!control) return;
       control.value = value;
+      if (dimension === "scope" && value !== "project") $("skill-inventory-project-filter").value = "all";
       currentSkillInventoryQuick = "all";
       currentSkillInventoryTriage = "all";
       currentSkillsHubView = "all";
@@ -12211,13 +12350,23 @@ DASHBOARD_HTML = r"""<!doctype html>
       const loaded = currentSkillInventoryModel !== null;
       const count = (dimension, value) => loaded ? filterSkillInventoryItems(items, { ...filters, [dimension]: value }).length : "—";
       const scope = $("skill-scope-options");
-      const location = $("skill-location-options");
+      const ownership = $("skill-ownership-options");
       const tools = $("skill-tool-options");
-      if (!scope || !location || !tools) return;
+      if (!scope || !ownership || !tools) return;
+      renderSkillManagementTabs(items);
       const scopes = [["all", "全部", ""], ["global", "public", "全局公共"], ["project", "private", "项目私有"], ["device-private", "设备私有", "指定设备使用"]];
       scope.innerHTML = scopes.map(([id, label, detail]) => skillDimensionButton("scope", id, label, detail, count("scope", id), filters.scope)).join("");
-      const places = [["all", "全部", ""], ["repository", "仓库", "共享 Skill 库"], ["local", "当前设备本地", currentClientName()], ["other", "其他设备本地", "设备上报的安装记录"]];
-      location.innerHTML = places.map(([id, label, detail]) => skillDimensionButton("location", id, label, detail, count("location", id), filters.location)).join("");
+      const owners = [["all", "全部归属"], ["self", "自研"], ["third-party", "三方"], ["unknown", "待确认"]];
+      ownership.innerHTML = owners.map(([id,label]) => skillDimensionButton("ownership",id,label,"",count("ownership",id),filters.ownership)).join("");
+      const projectControl = $("skill-inventory-project-filter");
+      const projectItems = items.filter((item) => skillInventoryPresence(item)[filters.location]);
+      const projects = new Map();
+      projectItems.forEach((item) => skillProjects(item, filters.location).forEach((project) => projects.set(project.id,project)));
+      const options = [...projects.values()].sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      projectControl.innerHTML = '<option value="all">全部项目</option>' + options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${project.path ? " · " + escapeHtml(project.path) : ""} (${loaded ? filterSkillInventoryItems(items, {...filters, scope:"project", project:project.id}).length : "—"})</option>`).join("") + `<option value="unknown">项目待确认 (${loaded ? filterSkillInventoryItems(items, {...filters, scope:"project", project:"unknown"}).length : "—"})</option>`;
+      projectControl.value = filters.project || "all";
+      if (!projectControl.value) projectControl.value = "all";
+      $("skill-project-note").textContent = loaded ? `${options.length} 个项目 · 选择项目后只显示项目私有 Skill` : "等待项目上报";
       const catalog = skillInventoryTools();
       const primary = ["claude-code", "codex", "cursor", "openclaw"];
       const toolCount = (id) => count("tool", id);
@@ -12251,10 +12400,16 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillLocationBadges(item) {
-      const presence = skillInventoryPresence(item);
-      const labels = [["repository", "仓库"], ["local", "当前设备"], ["other", "其他设备"]];
-      const badges = labels.filter(([key]) => presence[key]).map(([, label]) => `<span class="skill-location-badge">${label}</span>`);
-      return badges.join("") || '<span class="skill-location-unreported">安装位置未上报</span>';
+      const location = selectValue("skill-inventory-location-filter");
+      const owner = skillOwnership(item, location);
+      const ownerBadge = `<span class="skill-owner-badge ${owner.id}" title="${escapeHtml(owner.detail)}">${owner.label}</span>`;
+      const projects = skillProjects(item, location);
+      const projectBadges = effectiveSkillScope(item) === "project"
+        ? (projects.length ? projects.map((project) => `<span class="skill-project-badge" title="${escapeHtml(project.path || project.id)}">项目 · ${escapeHtml(project.name)}</span>`).join("") : '<span class="skill-project-badge unknown">项目待确认</span>') : "";
+      const publication = skillPublication(item);
+      const stateBadge = location === "local" ? `<span class="skill-publication-badge ${publication.kind}" title="${escapeHtml(publication.detail)}">${publication.label}</span>` : "";
+      const devices = location === "other" ? [...new Set(skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) !== inventoryDeviceKey(currentClientId())).map((pair) => pair.device_name || pair.device_id))].map((name) => `<span>${escapeHtml(name)}</span>`).join("") : "";
+      return ownerBadge + projectBadges + stateBadge + devices;
     }
 
     function skillInventoryFilters() {
@@ -12263,6 +12418,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         location: selectValue("skill-inventory-location-filter"),
         central: selectValue("skill-inventory-central-filter"),
         scope: selectValue("skill-inventory-scope-filter"),
+        ownership: selectValue("skill-inventory-ownership-filter"),
+        project: selectValue("skill-inventory-project-filter"),
         tool: selectValue("skill-inventory-tool-filter"),
         device: selectValue("skill-inventory-device-filter"),
         sync: selectValue("skill-inventory-sync-filter"),
@@ -12284,6 +12441,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (filters.triage !== "all" && unpublishedTriageKind(item) !== filters.triage) return false;
         if (filters.central !== "all" && centralState !== filters.central) return false;
         if (filters.scope !== "all" && effectiveSkillScope(item) !== filters.scope) return false;
+        if (filters.ownership && filters.ownership !== "all" && skillOwnership(item, location).id !== filters.ownership) return false;
+        if (filters.project && filters.project !== "all") {
+          if (effectiveSkillScope(item) !== "project") return false;
+          const projects = skillProjects(item, location);
+          if (filters.project === "unknown" ? projects.length > 0 : !projects.some((project) => project.id === filters.project)) return false;
+        }
         if (filters.sync === "pending" && Number(item.pending || 0) <= 0) return false;
         if (filters.sync === "clean" && Number(item.pending || 0) > 0) return false;
         if (filters.tool === "mac-none" && installed.size > 0) return false;
@@ -12303,6 +12466,8 @@ DASHBOARD_HTML = r"""<!doctype html>
             item.description,
             effectiveSkillScope(item),
             centralState,
+            skillOwnership(item, location).label,
+            ...skillProjects(item, location).flatMap((project) => [project.name, project.path, project.id]),
             ...(Array.isArray(item.installed_tools) ? item.installed_tools : []),
             ...(Array.isArray(item.installed_devices) ? item.installed_devices : []),
             ...(Array.isArray(item.installed_device_tools) ? item.installed_device_tools.map((entry) => entry && (entry.key || `${entry.device_id}/${entry.tool_id}`)) : []),
@@ -12327,7 +12492,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       currentSkillInventoryTriage = "all";
       currentSkillInventoryQuick = "all";
       currentSkillsHubView = "all";
-      $("skill-inventory-location-filter").value = "all";
+      $("skill-inventory-ownership-filter").value = "all";
+      $("skill-inventory-project-filter").value = "all";
       $("skill-inventory-sort").value = "name";
       $("skill-inventory-search").value = "";
       $("skill-inventory-central-filter").value = "all";
@@ -12386,9 +12552,8 @@ DASHBOARD_HTML = r"""<!doctype html>
           };
           const clientId = currentClientId();
           const installKey = `${clientId}::${toolId}`;
-          const exists = entry.installations.some((installed) => `${text(installed.device_id)}::${text(installed.tool_id)}` === installKey);
-          if (!exists) {
-            entry.installations.push({
+          const existingIndex = entry.installations.findIndex((installed) => `${text(installed.device_id)}::${text(installed.tool_id)}` === installKey);
+          const liveInstallation = Object.fromEntries(Object.entries({
               device_id: clientId,
               device_name: currentClientName(),
               tool_id: toolId,
@@ -12397,8 +12562,16 @@ DASHBOARD_HTML = r"""<!doctype html>
               path: skill.path,
               content_hash: skill.content_hash,
               risk_level: skill.risk_level,
-            });
-          }
+              ownership: skill.ownership,
+              provenance: skill.provenance,
+              project: skill.project,
+              projects: skill.projects,
+              project_path: skill.project_path,
+              project_name: skill.project_name,
+              project_id: skill.project_id,
+          }).filter(([, value]) => value != null));
+          if (existingIndex < 0) entry.installations.push(liveInstallation);
+          else entry.installations[existingIndex] = {...entry.installations[existingIndex], ...liveInstallation};
           entry.name = entry.name || skill.name || skillId;
           entry.scope = mergeInventoryScope(entry, skill.scope);
           bySkill[skillId] = entry;
@@ -12440,6 +12613,8 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function renderSkillInventoryRow(item) {
+      const location = selectValue("skill-inventory-location-filter");
+      const readOnly = location === "other";
       const installed = macInstalledToolIds(item);
       const pending = Number(item.pending || 0) > 0;
       const centralState = text((item.central || {}).state || "unpublished");
@@ -12523,13 +12698,13 @@ DASHBOARD_HTML = r"""<!doctype html>
       const scopeClass = effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
       return `
         <article class="skill-inventory-row">
-          <label class="skill-inventory-row-select">
+          <label class="skill-inventory-row-select"${readOnly ? ' style="visibility:hidden"' : ""}>
             <input
               type="checkbox"
               class="skill-inventory-select"
               data-skill-id="${escapeHtml(text(item.skill_id))}"
               onchange="toggleSkillInventorySelection(this)"
-            ${selectedSkillInventoryIds.has(text(item.skill_id)) ? "checked" : ""}>
+            ${readOnly ? "disabled" : ""} ${selectedSkillInventoryIds.has(text(item.skill_id)) ? "checked" : ""}>
             <span>选择 ${escapeHtml(text(item.skill_id))}</span>
           </label>
           <div class="skill-inventory-row-icon" aria-hidden="true">${escapeHtml(String(item.skill_id || "S").slice(0, 1).toUpperCase())}</div>
@@ -12546,27 +12721,27 @@ DASHBOARD_HTML = r"""<!doctype html>
           <details class="skill-inventory-detail" data-skill-id="${escapeHtml(text(item.skill_id))}"${openSkillInventoryDetails.has(text(item.skill_id)) ? " open" : ""}>
             <summary title="查看安装状态与高级详情" aria-label="查看安装状态与高级详情">更多</summary>
             <div class="skill-inventory-detail-body">
-              ${skillInventoryToolSummary(item, installed, installableTools)}
-          <div class="skill-tool-matrix" aria-label="每个工具的 Skill 映射状态">
+              ${readOnly ? "" : skillInventoryToolSummary(item, installed, installableTools)}
+          <div class="skill-tool-matrix" aria-label="每个工具的 Skill 映射状态"${readOnly ? " hidden" : ""}>
             <div class="skill-tool-matrix-title">工具映射（点击切换）</div>
             <div class="skill-tool-checks">${toolChecks}</div>
           </div>
 
-              <div class="skill-inventory-primary-action ${escapeHtml(recommendation.kind)}">
+              <div class="skill-inventory-primary-action ${escapeHtml(recommendation.kind)}"${readOnly ? " hidden" : ""}>
                 <strong>${escapeHtml(recommendation.title)}</strong>
                 <span>${escapeHtml(recommendation.detail)}</span>
               </div>
-              <div class="skill-inventory-action">
+              <div class="skill-inventory-action"${readOnly ? " hidden" : ""}>
                 <strong>下一步</strong>
                 <span>${escapeHtml(skillInventoryNextActionText(item, recommendation, centralState))}</span>
               </div>
               ${skillInventoryRowFeedbackHtml(item)}
               <div class="skill-inventory-action-row">
-                ${publishAction}
-                ${deprecateAction}
-                ${reactivateAction}
+                ${location === "local" ? publishAction : ""}
+                ${location === "repository" ? deprecateAction : ""}
+                ${location === "repository" ? reactivateAction : ""}
               </div>
-              ${localInstallSection}
+              ${readOnly ? '<p>其他设备仅展示最近上报。请在对应设备执行维护。</p>' : localInstallSection}
               ${skillInventoryInstallationRows(item)}
             </div>
           </details>
@@ -12636,16 +12811,16 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillInventoryInstallationRows(item) {
-      const installations = Array.isArray(item.installations) ? item.installations : [];
-      const clientName = currentClientName();
-      const local = installations.filter((installed) => text(installed.device_id) === currentClientId());
-      if (local.length === 0) {
-        return `<div class="empty">${escapeHtml(clientName)} 还没有安装这个 skill。保存到共享库后，可在上方勾选安装到本机工具。</div>`;
-      }
-      return `<div class="skill-installation-list">${local.map((installed) => `
+      const location = selectValue("skill-inventory-location-filter");
+      const installations = skillInstallationPairs(item).filter((installed) => {
+        const local = inventoryDeviceKey(installed.device_id) === inventoryDeviceKey(currentClientId());
+        return location === "local" ? local : (location === "other" ? !local : true);
+      });
+      if (!installations.length) return '<div class="empty">此页签暂无设备安装记录。</div>';
+      return `<div class="skill-installation-list">${installations.map((installed) => `
         <div class="skill-installation-row">
-          <strong>${escapeHtml(text(installed.tool_name || installed.tool_id || "工具"))}</strong>
-          <span>${escapeHtml(text(installed.path || "未上报路径"))}</span>
+          <strong>${escapeHtml(String(installed.device_name || installed.device_id || ""))} · ${escapeHtml(String(installed.tool_name || installed.tool_id || "工具"))}</strong>
+          <span>${escapeHtml(String(installed.path || "未上报路径"))}</span>
         </div>
       `).join("")}</div>`;
     }
@@ -13685,9 +13860,12 @@ DASHBOARD_HTML = r"""<!doctype html>
     $("refresh").addEventListener("click", () => refresh(true));
     $("hub-import-preview-button").addEventListener("click", generateHubImportPreview);
     $("legacy-skillshub-check-button").addEventListener("click", loadLegacySkillshubMigration);
-    ["skill-inventory-search", "skill-inventory-sort", "skill-inventory-location-filter", "skill-inventory-central-filter", "skill-inventory-scope-filter", "skill-inventory-tool-filter", "skill-inventory-device-filter", "skill-inventory-sync-filter"].forEach((id) => {
+    ["skill-inventory-search", "skill-inventory-sort", "skill-inventory-ownership-filter", "skill-inventory-project-filter", "skill-inventory-location-filter", "skill-inventory-central-filter", "skill-inventory-scope-filter", "skill-inventory-tool-filter", "skill-inventory-device-filter", "skill-inventory-sync-filter"].forEach((id) => {
       const element = $(id);
-      if (element) element.addEventListener(id === "skill-inventory-search" ? "input" : "change", renderSkillInventoryFiltered);
+      if (element) element.addEventListener(id === "skill-inventory-search" ? "input" : "change", () => {
+        if (id === "skill-inventory-project-filter" && element.value !== "all") $("skill-inventory-scope-filter").value = "project";
+        renderSkillInventoryFiltered();
+      });
     });
     $("skill-inventory-reset").addEventListener("click", resetSkillInventoryFilters);
     document.addEventListener("toggle", (event) => {
