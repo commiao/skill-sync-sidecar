@@ -22,7 +22,7 @@ services:
     command:
       - gateway
       - --remote
-      - "${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}"
+      - "${SKILL_SYNC_GATEWAY_WEBDAV_URL:-${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}}"
       - --prefix
       - "${SKILL_SYNC_GATEWAY_PREFIX:-skill-sync-sidecar-dev/current-mac}"
       - --cache-dir

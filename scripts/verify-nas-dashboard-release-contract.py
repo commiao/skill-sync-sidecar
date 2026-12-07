@@ -4,7 +4,7 @@
 The NAS gateway only reads the canonical snapshot and peer status.  A dashboard
 change therefore must not be held hostage by unrelated pending sync decisions,
 but that is safe only while the release contains *only* dashboard presentation
-code and the checks that define this boundary.  This script makes that boundary
+code, its strictly scoped read-only endpoint override, and the checks that define this boundary.  This script makes that boundary
 machine-verifiable instead of accepting an operator-supplied bypass flag.
 """
 
@@ -22,6 +22,7 @@ PROJECT_NAME = "skill-sync-sidecar"
 ALLOWED_PATHS = frozenset(
     {
         "src/skill_sync_sidecar/dashboard.py",
+        "examples/docker-compose.gateway.yml",
         "tests/test_ops_status.py",
         "tests/test_release_contract.py",
         "scripts/verify-release.sh",
@@ -78,6 +79,14 @@ def validate(repo: Path, base: str) -> list[str]:
     unexpected = sorted(set(changed) - ALLOWED_PATHS)
     if unexpected:
         errors.append("dashboard-only contract rejects paths outside its allowlist: " + ", ".join(unexpected))
+    compose = "examples/docker-compose.gateway.yml"
+    if compose in changed:
+        before = run_git(repo, "show", f"{base}:{compose}")
+        after = (repo / compose).read_text(encoding="utf-8").strip()
+        old = '      - "${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}"'
+        new = '      - "${SKILL_SYNC_GATEWAY_WEBDAV_URL:-${SKILL_SYNC_WEBDAV_URL:?set SKILL_SYNC_WEBDAV_URL}}"'
+        if before.count(old) != 1 or after != before.replace(old, new, 1):
+            errors.append("Gateway endpoint contract rejects Compose changes beyond its single read-only URL override")
     return errors
 
 
