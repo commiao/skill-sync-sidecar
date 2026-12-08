@@ -52,7 +52,7 @@ class OpsStatusTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute module grouping")
     def test_modules_follow_families_and_package_paths_without_topic_or_ownership_guesses(self):
-        names = ["skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
+        names = ["skillOwnership", "skillManagementRecords", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -101,6 +101,60 @@ rememberSkillModuleExpansion({isConnected:false,open:true,dataset:{skillGroupId:
 const groups=[{isConnected:true,open:true,dataset:{skillGroupId:searchKey}}];global.document={querySelectorAll:()=>groups};setSkillModulesExpanded(false);assert.equal(groups[0].open,false);setSkillModulesExpanded(true);assert.ok(openSkillInventoryGroups.has(searchKey));
 assert.equal(JSON.stringify(items),before,'module presentation never rewrites authorship, paths or Skill content');
 assert.ok(skillModuleSearchText(browse).includes('gstack'));assert.ok(skillModuleSearchText(local('lark-mail')).includes('feishu'));
+
+const understandIds=['understand','understand-chat','understand-dashboard','understand-diff','understand-domain','understand-explain','understand-knowledge','understand-onboard'];
+const understanding=understandIds.map(id=>local(id,'unpublished'));
+const understandingBefore=JSON.stringify(understanding);
+understanding.forEach(item=>assert.equal(skillModuleIdentity(item).key,'understand-anything'));
+assert.equal(skillModuleIdentity(local('understand-anything:understand-chat')).key,'understand-anything');
+assert.equal(skillModuleIdentity(local('understanding')),null);
+assert.equal(skillModuleIdentity(local('understandable-tool')),null);
+assert.equal(skillModuleIdentity(local('smart-explore')),null,'same topic does not imply the same package');
+assert.equal(skillModuleBuckets(understanding,understanding).length,1);
+query='';currentSkillInventoryModel={items:understanding};
+html=renderSkillInventoryGroups(understanding);
+assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,1);
+assert.ok(html.includes('Understand Anything · 代码理解'));assert.ok(html.includes('8 个 Skill'));
+assert.ok(html.includes('未发布 8'));assert.ok(!html.includes(' open>'));
+understandIds.forEach(id=>assert.ok(html.includes(`data-child="${id}"`)));
+query='understand-anything';
+assert.ok(understanding.every(item=>skillModuleSearchText(item).includes(query)));
+html=renderSkillInventoryGroups([understanding[1]]);
+assert.ok(html.includes(' open>'));assert.ok(html.includes('1 / 8'));
+const understandingKey=skillModuleStateKey('understand-anything');
+rememberSkillModuleExpansion({isConnected:true,open:false,dataset:{skillGroupId:understandingKey}});
+assert.ok(!renderSkillInventoryGroups([understanding[1]]).includes(' open>'));
+assert.equal(JSON.stringify(understanding),understandingBefore,'grouping preserves source and ownership records');
+
+// Cursor membership comes from version-matched reviewed provenance, not the tool or folder.
+const cursorIds=['create-rule','create-skill','create-subagent','migrate-to-skills','shell','update-cursor-settings','automate','canvas','review-security'];
+const cursorBuiltin=id=>local(id,'published',{
+ central:{state:'published',content_hash:'cursor-version'},
+ installations:[{device_id:'mac',tool_id:'cursor',path:'/home/me/.cursor/skills-cursor/'+id,content_hash:'cursor-version'}],
+ ownership_evidence:[{skill_id:id,content_hash:'cursor-version',ownership:'third-party',source:'Cursor 内置',basis:'Reviewed bundled package'}]
+});
+const cursorItems=cursorIds.map(cursorBuiltin),cursorBefore=JSON.stringify(cursorItems);
+query='';currentSkillInventoryModel={items:cursorItems};
+cursorItems.forEach(item=>assert.equal(skillModuleIdentity(item).key,'cursor-builtin'));
+assert.equal(skillModuleIdentity(cursorBuiltin('future-builtin')).key,'cursor-builtin');
+assert.equal(skillModuleIdentity(local('create-rule')),null,'a name alone does not establish built-in provenance');
+assert.equal(skillModuleIdentity(local('user-skill','published',{installations:[{device_id:'mac',tool_id:'cursor',path:'/home/me/.cursor/skills-cursor/user-skill'}]})),null);
+const stale=cursorBuiltin('create-rule');stale.installations[0].content_hash='changed';
+assert.equal(skillModuleIdentity(stale,'local'),null,'stale provenance is not enough to group a local copy');
+assert.equal(skillModuleIdentity({...cursorBuiltin('create-rule'),ownership:'self'}),null,'explicit ownership declarations take precedence');
+const elsewhere=cursorBuiltin('create-rule');elsewhere.ownership_evidence[0].source='Other vendor';
+assert.equal(skillModuleIdentity(elsewhere),null);
+assert.equal(skillModuleBuckets(cursorItems,cursorItems).length,1);
+html=renderSkillInventoryGroups(cursorItems);assert.ok(html.includes('Cursor 内置'));assert.ok(!html.includes(' open>'));
+assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,1);
+query='Cursor';assert.ok(cursorItems.every(item=>skillModuleSearchText(item).includes(query)));
+html=renderSkillInventoryGroups([cursorItems[0]]);assert.ok(html.includes(' open>'));assert.ok(html.includes('1 / 9'));
+location='repository';assert.equal(skillModuleIdentity(stale,location).key,'cursor-builtin','repository uses its own matching version');
+location='other';assert.equal(skillModuleIdentity(cursorItems[0],location),null,'local provenance does not classify an absent remote version');
+location='local';query='';currentSkillInventoryModel={items:[...understanding,...cursorItems]};
+html=renderSkillInventoryGroups(currentSkillInventoryModel.items);
+assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,2,'the two packages remain separate');
+assert.equal(JSON.stringify(cursorItems),cursorBefore);
 """
         result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -221,6 +275,10 @@ assert.equal(skillOwnership({...audited,installations:[{device_id:'mac',tool_id:
 assert.equal(skillOwnership({...audited,ownership_evidence:[{skill_id:'different',content_hash:'local',ownership:'self',source:'wrong'}]},'local').id,'unknown');
 assert.equal(JSON.stringify(audited),auditBefore);
 assert.deepEqual(filter([audited],{location:'local',ownership:'third-party'}),['audited']);
+const bundled={...audited,ownership_evidence:[{skill_id:'audited',content_hash:'local',ownership:'third-party',source:'Cursor 内置'}]};
+assert.deepEqual(filter([bundled],{location:'local',query:'cursor 内置'}),['audited']);
+assert.deepEqual(filter([bundled],{location:'repository',query:'cursor 内置'}),[]);
+
 
 assert.deepEqual(skillProjects(self,'local'), [{id:'/work/a',name:'a',path:'/work/a'}]);
 assert.deepEqual(filter([self,external],{project:'/work/a'}), ['local']);
