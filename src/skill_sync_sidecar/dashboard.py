@@ -11821,7 +11821,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (!['self', 'self-developed', 'first-party', '自研'].includes(declared)) return;
         const project = record.project && typeof record.project === 'object' ? record.project : {};
         const id = String(project.id || record.project_id || '').trim();
-        if (id) projects.set(id, String(project.name || record.project_name || id));
+        if (!id || !provenance.repository) { invalid = true; return; }
+        projects.set(id, String(project.name || record.project_name || id));
         let repository = '';
         if (provenance.repository) {
           try {

@@ -181,6 +181,11 @@ assert.notEqual(skillModuleIdentity(own('other-project','another'),'local').key,
 assert.notEqual(skillModuleIdentity(own('other-repository','demo','https://github.com/other/demo'),'local').key,skillModuleIdentity(selfItems[0],'local').key);
 const conflict=own('conflict');conflict.installations.push({...conflict.installations[0],provenance:{ownership:'self',repository:'https://github.com/other/demo'}});
 assert.equal(skillModuleIdentity(conflict,'local'),null);
+const incomplete=own('incomplete');incomplete.installations.push({device_id:'mac',tool_id:'codex',ownership:'self',project:{id:'demo'}});
+assert.equal(skillModuleIdentity(incomplete,'local'),null,'an incomplete self declaration cannot borrow another local copy');
+assert.ok(skillModuleIdentity(incomplete,'repository'),'repository declaration is checked independently');
+const noProject=own('missing-project');noProject.installations.push({device_id:'mac',tool_id:'codex',ownership:'self',provenance:{repository:'https://github.com/example/demo'}});
+assert.equal(skillModuleIdentity(noProject,'local'),null);
 const invalid=own('invalid','demo','https://github.com/example/demo?token=secret');assert.equal(skillModuleIdentity(invalid,'local'),null);
 assert.equal(skillModuleIdentity(own('host-only','demo','https://github.com/example'),'local'),null);
 const repoOnly=own('repo-only');repoOnly.installations[0]={device_id:'mac',tool_id:'cursor'};
