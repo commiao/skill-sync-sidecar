@@ -6567,6 +6567,36 @@ DASHBOARD_HTML = r"""<!doctype html>
     .tool-action-toast.red { border-left:3px solid #db6262; }
     @media(max-width:1250px) { .skill-inventory-row { grid-template-columns:18px 36px minmax(160px,1fr) 135px auto; } .skill-tool-coverage { grid-column:3/5;grid-row:2; } .tool-setup-card-list { grid-template-columns:1fr; } }
     @media(max-width:700px) { .skill-inventory-row { grid-template-columns:18px 32px minmax(0,1fr) auto; } .skill-tool-coverage { grid-column:3/5;grid-row:3; } .tool-icon-grid { gap:7px; } .tool-icon-button { width:31px;height:31px;flex-basis:31px; } .tool-setup-panel { padding:16px; } .tool-setup-card { padding:12px;gap:9px; } .tool-setup-actions button { font-size:11px;padding:6px 8px; } .tool-action-toast { right:16px;bottom:16px; } }
+    /* A module is a package/family, not a rewritten ownership declaration. */
+    .skill-module-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; color:#8390a2; font-size:12px; padding:0 2px 3px; }
+    .skill-module-toolbar > div { display:flex; gap:7px; }
+    .skill-module-toolbar button { padding:4px 8px; font-size:11px; color:#6c7d93; background:transparent; }
+    .skill-module-group { border:1px solid #dde6f2; border-radius:12px; background:#fff; }
+    .skill-module-group > summary { display:flex; align-items:center; gap:13px; padding:19px 18px; list-style:none; }
+    .skill-module-group > summary::before { content:'›'; font-size:24px; font-weight:400; color:#8da0b7; transition:transform .15s; }
+    .skill-module-group[open] > summary::before { transform:rotate(90deg); }
+    .skill-module-group > summary:focus-visible { outline:2px solid #75a7ee; outline-offset:-3px; border-radius:11px; }
+    .skill-module-logo { flex:0 0 42px; width:42px; height:42px; display:grid; place-items:center; border-radius:10px; border:1px solid #dce7fa; color:#4983d7; background:#f0f6ff; font-size:19px; font-weight:700; }
+    .skill-module-group[data-module-key='aliyun'] .skill-module-logo { color:#d38b40; border-color:#f5e3cc; background:#fff8ef; }
+    .skill-module-group[data-module-key='gstack'] .skill-module-logo { color:#7e6ac7; border-color:#e6e0f7; background:#f6f3ff; }
+    .skill-module-main { flex:1; min-width:0; }
+    .skill-module-main > strong { display:flex; align-items:center; flex-wrap:wrap; gap:11px; color:#253449; font-size:16px; font-weight:700; }
+    .skill-module-main b { padding:2px 8px; border-radius:6px; color:#73839a; background:#f3f6fa; font-size:11px; font-weight:500; }
+    .skill-module-main > small { display:block; margin-top:5px; color:#8d9aad; font-size:11px; font-weight:400; overflow-wrap:anywhere; }
+    .skill-module-status { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; max-width:45%; }
+    .skill-module-status > span { border:1px solid #e8edf3; padding:3px 8px; border-radius:6px; color:#7c899b; font-size:11px; font-weight:400; }
+    .skill-module-status > .module-published { background:#f0fbf7; border-color:#d9efe5; color:#408e75; }
+    .skill-module-status > .module-warning { background:#fff9ee; border-color:#f7e6c8; color:#ac803e; }
+    .skill-module-status > .module-selected { background:#eef5ff; border-color:#d9e8ff; color:#4782d7; }
+    .skill-module-toggle { flex:0 0 auto; color:#7d8fa8; font-size:12px; font-weight:500; margin-left:8px; }
+    .skill-module-group .module-hide { display:none; }
+    .skill-module-group[open] > summary .module-show { display:none; }
+    .skill-module-group[open] > summary .module-hide { display:inline; }
+    .skill-module-group[open] > summary { border-bottom:1px solid #edf1f6; margin-bottom:12px; }
+    .skill-module-group > .skill-group-body { padding:0 12px 12px; gap:8px; }
+    .skill-module-group > .skill-group-body > .skill-inventory-row { box-shadow:none; border-color:#edf1f6; }
+    @media(max-width:900px) { .skill-module-group > summary { flex-wrap:wrap; gap:10px; padding:14px; } .skill-module-status { max-width:none; width:100%; justify-content:flex-start; padding-left:69px; order:5; } .skill-module-toolbar { flex-wrap:wrap; } }
+    @media(max-width:600px) { .skill-module-main > strong { font-size:14px; gap:6px; } .skill-module-logo { flex-basis:34px; width:34px; height:34px; font-size:16px; } .skill-module-status { padding-left:53px; } .skill-module-toggle { margin-left:0; } .skill-module-group > .skill-group-body { padding:0 6px 7px; } }
   </style>
 </head>
 <body>
@@ -7257,6 +7287,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     let currentSkillInventoryQuick = "all";
     let selectedSkillInventoryIds = new Set();
     let openSkillInventoryGroups = new Set();
+    let closedSkillInventoryGroups = new Set();
     let openSkillInventoryDetails = new Set();
     let recentLocalToolChanges = [];
     let recentSkillRowFeedback = [];
@@ -11722,12 +11753,134 @@ DASHBOARD_HTML = r"""<!doctype html>
       return { id: g, label: SKILL_GROUP_LABELS[g] || g };
     }
 
+    // Modules describe a package/family, independently of authorship or purpose.
+    function skillModuleIdentity(item) {
+      const id = String(item.skill_id || '').toLowerCase();
+      const family = (key, label, hint, mark) => ({key, label, hint, mark, search:`${key} ${label} ${hint}`});
+      if (/^(?:aliyun|alibabacloud)(?:[-:]|$)/.test(id)) return family('aliyun','阿里云','aliyun · alibabacloud','A');
+      if (/^(?:lark|feishu)(?:[-:]|$)/.test(id)) return family('lark','飞书 / Lark','feishu · lark','飞');
+      if (/^gstack(?:[-:]|$)/.test(id)) return family('gstack','GStack 套件','gstack','G');
+      if (/^claude-mem(?:[-:]|$)/.test(id)) return family('claude-mem','Claude Mem','claude-mem','M');
+      // A nested skills/<package>/<child> path is concrete package evidence.
+      // Do not infer modules from broad topics such as task-, plan- or review-.
+      const packages = new Set();
+      const records = [item, item.central || {}, ...(Array.isArray(item.installations) ? item.installations : [])];
+      records.forEach((record) => {
+        [record.path,record.source_path].forEach((value) => {
+          const path = String(value || '').replace(/\\/g,'/');
+          const match = path.match(/\/skills\/([^/]+)\/(.+)/);
+          if (match && !/^SKILL\.md$/i.test(match[2]) && match[1] !== '.' && match[1] !== '..') packages.add(match[1]);
+        });
+      });
+      if (packages.size === 1) {
+        const key = [...packages][0];
+        if (key.toLowerCase() === 'gstack') return family('gstack','GStack 套件','gstack','G');
+        return family(`package:${key}`,key,`套件目录 · ${key}`,key.slice(0,1).toUpperCase());
+      }
+      // Explicit tool/plugin namespaces are also a bounded package identifier.
+      const namespace = id.match(/^([a-z0-9][a-z0-9._-]*):[^:]+$/);
+      return namespace ? family(`namespace:${namespace[1]}`,namespace[1],`命名空间 · ${namespace[1]}`,namespace[1].slice(0,1).toUpperCase()) : null;
+    }
+
+    function skillModuleSearchText(item) {
+      const module = skillModuleIdentity(item);
+      return module ? module.search : '';
+    }
+
+    function skillModuleBuckets(items, universe) {
+      const totals = new Map();
+      (Array.isArray(universe) ? universe : items).forEach((item) => {
+        const module = skillModuleIdentity(item);
+        if (module) totals.set(module.key,(totals.get(module.key) || 0)+1);
+      });
+      const buckets = [], seen = new Map();
+      (Array.isArray(items) ? items : []).forEach((item) => {
+        const module = skillModuleIdentity(item);
+        if (!module || (totals.get(module.key) || 0) < 2) {
+          buckets.push({module:null,items:[item],total:1});
+          return;
+        }
+        let bucket = seen.get(module.key);
+        if (!bucket) {
+          bucket = {module,items:[],total:totals.get(module.key)};
+          seen.set(module.key,bucket);
+          buckets.push(bucket);
+        }
+        bucket.items.push(item);
+      });
+      return buckets;
+    }
+
+    function skillModuleStatus(items, location) {
+      const stats = {published:0,unpublished:0,retired:0,unknown:0,changed:0,installed:0,pending:0,selected:0};
+      items.forEach((item) => {
+        const state = (item.central || {}).state;
+        if (state === 'published') stats.published++;
+        else if (state === 'unpublished') stats.unpublished++;
+        else if (state === 'deprecated') stats.retired++;
+        else stats.unknown++;
+        if (location === 'local' && skillPublication(item).kind === 'changed') stats.changed++;
+        if (skillInstallationPairs(item).some((pair) => pair.tool_id !== 'sidecar' && (inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId())))) stats.installed++;
+        stats.pending += Math.max(0,Number(item.pending) || 0);
+        if (selectedSkillInventoryIds.has(String(item.skill_id))) stats.selected++;
+      });
+      return stats;
+    }
+
+    function skillModuleStateKey(moduleKey) {
+      return JSON.stringify([selectValue('skill-inventory-location-filter'),textInputValue('skill-inventory-search').toLowerCase(),moduleKey]);
+    }
+
+    function rememberSkillModuleExpansion(target) {
+      if (!target || !target.isConnected) return;
+      const key = target.dataset.skillGroupId;
+      if (!key) return;
+      if (target.open) { openSkillInventoryGroups.add(key); closedSkillInventoryGroups.delete(key); }
+      else { openSkillInventoryGroups.delete(key); closedSkillInventoryGroups.add(key); }
+    }
+
+    function setSkillModulesExpanded(expanded) {
+      document.querySelectorAll('#skill-inventory-list .skill-module-group').forEach((group) => {
+        group.open = expanded;
+        rememberSkillModuleExpansion(group);
+      });
+    }
+
+    function renderSkillModule(bucket) {
+      const location = selectValue('skill-inventory-location-filter');
+      const key = skillModuleStateKey(bucket.module.key);
+      const searching = Boolean(textInputValue('skill-inventory-search'));
+      const open = openSkillInventoryGroups.has(key) || (searching && !closedSkillInventoryGroups.has(key));
+      const stats = skillModuleStatus(bucket.items,location);
+      const badges = [];
+      if (location === 'local') badges.push(`<span>本机已装 ${stats.installed}/${bucket.items.length}</span>`);
+      if (stats.published) badges.push(`<span class="module-published">已发布 ${stats.published}</span>`);
+      if (stats.unpublished) badges.push(`<span>未发布 ${stats.unpublished}</span>`);
+      if (stats.retired) badges.push(`<span>已废弃 ${stats.retired}</span>`);
+      if (stats.unknown) badges.push(`<span>发布待确认 ${stats.unknown}</span>`);
+      if (stats.changed) badges.push(`<span class="module-warning">本机差异 ${stats.changed}</span>`);
+      if (stats.pending) badges.push(`<span class="module-warning">${stats.pending} 项待确认</span>`);
+      if (stats.selected) badges.push(`<span class="module-selected">已选 ${stats.selected}</span>`);
+      const partial = bucket.items.length < bucket.total;
+      return `<details class="skill-group skill-module-group" data-module-key="${escapeHtml(bucket.module.key)}" data-skill-group-id="${escapeHtml(key)}"${open ? ' open' : ''}>
+        <summary aria-label="${escapeHtml(bucket.module.label)} 模块，${bucket.items.length} 个 Skill">
+          <span class="skill-module-logo" aria-hidden="true">${escapeHtml(bucket.module.mark)}</span>
+          <span class="skill-module-main"><strong>${escapeHtml(bucket.module.label)}<b>${partial ? `${bucket.items.length} / ${bucket.total}` : bucket.total} 个 Skill</b></strong><small>${escapeHtml(bucket.module.hint)}${partial ? ' · 仅展示当前匹配项' : ' · 点击查看细分 Skill'}</small></span>
+          <span class="skill-module-status">${badges.join('')}</span>
+          <span class="skill-module-toggle"><span class="module-show">展开</span><span class="module-hide">收起</span></span>
+        </summary>
+        <div class="skill-group-body">${bucket.items.map((item) => renderSkillInventoryRow(item)).join('')}</div>
+      </details>`;
+    }
+
     function renderSkillInventoryGroups(items) {
-      // A management list should be scannable immediately. Group metadata is
-      // still available through filters, but no Skill starts hidden in a drawer.
-      return (Array.isArray(items) ? items : [])
-        .map((item) => renderSkillInventoryRow(item))
-        .join("");
+      const location = selectValue('skill-inventory-location-filter');
+      const all = (currentSkillInventoryModel || {}).items || items;
+      const universe = all.filter((item) => location === 'all' || skillInventoryPresence(item)[location]);
+      const buckets = skillModuleBuckets(items,universe);
+      const modules = buckets.filter((bucket) => bucket.module).length;
+      const controls = modules ? `<div class="skill-module-toolbar"><span>${modules} 个模块 · ${buckets.length-modules} 个独立 Skill</span><div><button type="button" onclick="setSkillModulesExpanded(true)">展开全部模块</button><button type="button" onclick="setSkillModulesExpanded(false)">收起全部模块</button></div></div>` : '';
+      return controls + buckets.map((bucket) => bucket.module ? renderSkillModule(bucket) : renderSkillInventoryRow(bucket.items[0])).join('');
     }
 
     function renderSkillInventoryFiltered() {
@@ -12762,6 +12915,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             item.skill_id,
             item.name,
             item.description,
+            skillModuleSearchText(item),
             effectiveSkillScope(item),
             centralState,
             skillOwnership(item, location).label,
@@ -14117,10 +14271,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const target = event.target;
       if (!target || target.tagName !== "DETAILS") return;
       if (target.classList.contains("skill-group")) {
-        const groupId = target.dataset.skillGroupId || "";
-        if (!groupId) return;
-        if (target.open) openSkillInventoryGroups.add(groupId);
-        else openSkillInventoryGroups.delete(groupId);
+        rememberSkillModuleExpansion(target);
       }
       if (target.classList.contains("skill-inventory-detail")) {
         const skillId = target.dataset.skillId || "";

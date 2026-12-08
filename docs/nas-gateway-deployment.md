@@ -381,3 +381,29 @@ validation.
 
 The NAS dashboard release contract allows exactly this one Compose substitution.
 Any other Compose change, including observer user, mounts or commands, is rejected.
+
+### Collapsible Skill modules
+
+The list groups related package members into expandable module cards. This
+presentation is separate from Skill ownership: grouping does not infer or write
+self/third-party metadata. Recognized families include aliyun/alibabacloud,
+feishu/lark, gstack and claude-mem. An actual nested skills/<package>/<child>
+installation path can identify a package even when a child such as browse or
+autoplan has no package prefix. Explicit plugin:name IDs form a namespace
+module. Broad purpose labels such as plan, review and task do not establish
+common package ownership. Conflicting package-path evidence is left ungrouped.
+
+A module with multiple members in the current maintenance tab starts collapsed;
+independent Skills remain normal rows. Expanded children retain all existing
+publication, installation, tool and read-only boundaries. Module headers count
+only the displayed children and show matching/total membership when filters
+hide other members. Pending review and selected-child indicators remain visible
+when a module is collapsed. No module-wide install/remove action is introduced.
+
+Search includes module names and aliases (for example feishu finds lark members,
+gstack finds browse when its actual package path identifies gstack). Matching
+modules open automatically. Users can close them or expand/collapse all modules;
+that preference survives page refreshes of data within the same tab/search
+context, independently from other tabs and searches. A browser page reload
+starts a new expansion session. Search and filters retain their existing
+per-tab behavior and all displayed result totals still count individual Skills.
