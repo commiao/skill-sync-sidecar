@@ -69,7 +69,7 @@ def build_device_tool_status(
                     by_risk = dict(data.get("by_risk", {}))
                     for key in risk:
                         risk[key] += int(by_risk.get(key, 0))
-                    skill_items.extend(_tool_skill_items(data))
+                    skill_items.extend(_tool_skill_items(data, observed_root=path))
             except Exception as exc:  # pragma: no cover - dashboard telemetry should stay best-effort
                 tools.append(
                     {
@@ -89,6 +89,20 @@ def build_device_tool_status(
                     }
                 )
                 continue
+        # Multiple discovery roots can point at the same Skill. Keep the first
+        # actual tool path and report alternatives without duplicating counts.
+        unique = {}
+        for skill in skill_items:
+            key = (skill.get("skill_id"), str(Path(skill["path"]).resolve()))
+            if key in unique:
+                paths = unique[key].setdefault("discovered_paths", [unique[key]["path"]])
+                if skill["path"] not in paths:
+                    paths.append(skill["path"])
+            else:
+                unique[key] = skill
+        skill_items = list(unique.values())
+        count = len(skill_items)
+        risk = {level: sum(item.get("risk_level") == level for item in skill_items) for level in ("ok", "warning", "error")}
         tools.append(
             {
                 "id": tool_id,
@@ -136,18 +150,22 @@ def _device_name(peer_id: str) -> str:
     return peer_id
 
 
-def _tool_skill_items(scan_data: dict) -> list[dict]:
+def _tool_skill_items(scan_data: dict, *, observed_root: Optional[Path] = None) -> list[dict]:
     items: list[dict] = []
     for skill in scan_data.get("skills", []):
         if not isinstance(skill, dict):
             continue
+        observed = Path(skill.get("skill_md") or (str(skill.get("path")) + "/SKILL.md")).expanduser().absolute().parent
         items.append(
             {
                 "skill_id": skill.get("skill_id"),
                 "name": skill.get("name"),
                 "description": skill.get("description"),
                 "scope": skill.get("scope"),
-                "path": skill.get("path"),
+                "path": str(observed),
+                "source_path": skill.get("path"),
+                "is_symlink": observed.is_symlink() or bool(observed_root and observed_root.is_symlink()),
+                "project_path": skill.get("project_path"),
                 "content_hash": skill.get("content_hash"),
                 "risk_level": skill.get("risk_level"),
                 "targets": skill.get("targets") or [],

@@ -27,7 +27,8 @@ from .config import (
     configured_remote_snapshot,
     load_webdav_settings,
 )
-from .local_skill import LocalSkillError, analyze_local_skill, install_local_skill, publish_local_skill
+from .local_skill import LocalSkillError, analyze_local_skill, install_local_skill, publish_local_skill, default_local_tool_targets
+from .tool_registry import ToolRegistryError, ToolRegistryConflict, get_tool_registry, update_tool_registry, managed_tool_roots, assert_tool_not_removed
 from .legacy_skillshub_migration import (
     LegacySkillshubMigrationError,
     build_legacy_skillshub_migration_preview,
@@ -630,7 +631,14 @@ def _normalize_tool_id(tool_id: object) -> str:
         normalized = "deepseek-harness"
     if normalized not in MAC_TOOL_INSTALL_TARGETS:
         raise OperatorExecutorError(f"unsupported Mac tool id: {normalized or '<empty>'}")
+    assert_tool_not_removed(normalized)
     return normalized
+
+
+def _executor_local_tool_targets():
+    registry = get_tool_registry()
+    enabled = {entry["id"] for entry in registry["tools"] if entry["registered"] and entry["supports_install"]}
+    return tuple(target for target in default_local_tool_targets() if target.tool_id == "sidecar" or target.tool_id in enabled)
 
 
 def _timestamp_id() -> str:
@@ -686,12 +694,26 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                         "repo_root": str(repo),
                         "allow_publish": allow_publish,
                         "allow_local_writes": allow_local_writes,
+                        "capabilities": {"tool_management": 1},
                         "time": datetime.now(timezone.utc).isoformat(),
                     },
                 )
                 return
+            if path == "/api/local-tools":
+                try:
+                    self._send_json(200, {**get_tool_registry(), **local_device_identity(), "allow_local_writes": allow_local_writes})
+                except ToolRegistryError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
             if path == "/api/local-workspace":
-                tools = build_device_tool_status()
+                try:
+                    registry = get_tool_registry()
+                    tools = build_device_tool_status(managed_tool_roots())
+                    for tool in tools:
+                        tool["managed"] = tool["id"] != "sidecar"
+                except ToolRegistryError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
                 identity = local_device_identity()
                 self._send_json(
                     200,
@@ -703,6 +725,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                         "allow_local_writes": allow_local_writes,
                         "measured_at": datetime.now(timezone.utc).isoformat(),
                         "tools": tools,
+                        "tool_registry": registry,
                         "total_skills": sum(int(tool.get("skills") or 0) for tool in tools),
                         "operations": {
                             "scan_local": True,
@@ -726,6 +749,23 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
             path = self.path.split("?", 1)[0]
             try:
                 payload = self._read_json()
+                if path in {"/api/local-tools/register", "/api/local-tools/remove"}:
+                    if not allow_local_writes:
+                        self._send_json(403, {"ok": False, "error": "local writes are disabled"})
+                        return
+                    if not isinstance(payload, dict) or set(payload) - {"tool_id", "initialize", "expected_revision", "confirm"}:
+                        self._send_json(400, {"ok": False, "error": "invalid tool management request"})
+                        return
+                    registering = path.endswith("/register")
+                    if payload.get("confirm") != ("REGISTER_TOOL" if registering else "REMOVE_TOOL"):
+                        self._send_json(400, {"ok": False, "error": "tool action confirmation required"})
+                        return
+                    result = update_tool_registry(payload.get("tool_id"), registered=registering,
+                                                  initialize=payload.get("initialize", False),
+                                                  expected_revision=payload.get("expected_revision"),
+                                                  allow_local_writes=allow_local_writes)
+                    self._send_json(200, {**result, **local_device_identity(), "allow_local_writes": allow_local_writes})
+                    return
                 skill_ids = payload.get("skill_ids") if isinstance(payload, dict) else None
                 allow_conflict_local_wins = bool(payload.get("allow_conflict_local_wins")) if isinstance(payload, dict) else False
                 expected_local_hashes = payload.get("expected_local_hashes") if isinstance(payload, dict) else None
@@ -905,7 +945,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                 if path == "/api/local-skill/analyze":
                     source_path = _payload_path(payload)
                     tool_ids = _payload_tool_ids(payload)
-                    result = analyze_local_skill(source_path, tool_ids=tool_ids)
+                    result = analyze_local_skill(source_path, tool_ids=tool_ids, tool_targets=_executor_local_tool_targets())
                     result["allow_local_writes"] = allow_local_writes
                     self._send_json(200, result)
                     return
@@ -919,6 +959,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     result = install_local_skill(
                         source_path,
                         tool_ids=tool_ids,
+                        tool_targets=_executor_local_tool_targets(),
                         yes=True,
                         allow_local_writes=allow_local_writes,
                     )
@@ -981,6 +1022,10 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     self._send_json(200 if result["ok"] and refresh["ok"] else 500, result)
                     return
                 self._send_json(404, {"ok": False, "error": "not found"})
+            except ToolRegistryConflict as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+            except ToolRegistryError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
             except (OperatorExecutorError, LocalSkillError, LegacySkillshubMigrationError, RestoreError, CentralLifecycleError, ConfigError, SyncStateError, RuntimeError, subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
 

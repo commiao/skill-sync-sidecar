@@ -75,6 +75,7 @@ from .sync_cycle import run_sync_cycle
 from .sync_plan import WRITER_POLICIES, build_sync_plan
 from .sync_state import SyncStateError, build_sync_status
 from .tombstones import TombstoneError, build_tombstones
+from .tool_registry import get_tool_registry, managed_tool_roots
 from .tool_status import DEFAULT_TOOL_ROOTS, build_device_status, build_device_tool_status, build_peer_capabilities, select_device_tool_roots
 
 
@@ -178,6 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish_status_mode.add_argument("--status-file", help="Existing peer status JSON to publish instead of building status for this device.")
     publish_status_mode.add_argument("--status-only", action="store_true", help="Publish only local tool observation; do not create a sync plan or manage skills.")
     publish_peer_status.add_argument("--tool-root", action="append", default=[], metavar="TOOL_ID=PATH", help="Restrict v1 tool observation to this tool root. Repeat for multiple roots.")
+    publish_peer_status.add_argument("--managed-local-tools", action="store_true", help="Report this device's registered tool list; cannot be combined with --tool-root.")
     publish_peer_status.add_argument("--tool-plugin-manifest", action="append", default=[], metavar="TOOL_ID=PATH", help="Read a tool's package manifest for installed plugins. Plugin data is observation-only.")
     publish_peer_status.add_argument("--local-root", default=None, help="Local skill root (canonical copy). Defaults to local_root in the sidecar config, else ~/.cc-switch/skills.")
     publish_peer_status.add_argument("--remote-snapshot", default=DEFAULT_REMOTE_SNAPSHOT, help="Local remote snapshot/cache directory with index.json.")
@@ -762,6 +764,10 @@ def cmd_publish_peer_status(args: argparse.Namespace) -> int:
     peer_name = args.peer_name or (identity["device_name"] if peer_id == identity["device_id"] else None)
     try:
         tool_roots = parse_device_tool_roots(args.tool_root)
+        if getattr(args, "managed_local_tools", False):
+            if args.tool_root:
+                raise ValueError("--managed-local-tools cannot be combined with --tool-root")
+            tool_roots = managed_tool_roots()
         tool_plugin_manifests = parse_tool_plugin_manifests(args.tool_plugin_manifest)
     except ValueError as exc:
         print(f"publish-peer-status failed: {exc}", file=sys.stderr)
@@ -805,6 +811,11 @@ def cmd_publish_peer_status(args: argparse.Namespace) -> int:
                 "tools": build_device_tool_status(tool_roots, plugin_manifests=tool_plugin_manifests),
             }
         )
+        if getattr(args, "managed_local_tools", False):
+            registry = get_tool_registry()
+            payload["tool_registry"] = {"version": 1, "revision": registry["revision"], "registered_ids": [entry["id"] for entry in registry["tools"] if entry["registered"]]}
+            for tool in payload["tools"]:
+                tool["managed"] = tool["id"] != "sidecar"
         if peer_id == "mac":
             legacy_report = build_legacy_skillshub_peer_report(
                 Path(args.legacy_skillshub_root),
