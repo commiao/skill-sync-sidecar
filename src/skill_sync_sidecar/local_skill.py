@@ -14,6 +14,7 @@ from .protect import copy_tree_writable, remove_path
 from .config import ConfigError, configured_local_root
 from .approved_push import _assert_remote_matches_cache, _build_merged_snapshot, _snapshot_id, _write_sync_base_record
 from .model import SkillFile
+from .project_tools import project_tool_root
 from .remote import Remote, build_upload_plan, upload_snapshot
 from .scanner import hash_skill_files, scan_skill
 from .sync_apply import PUSH_ACTIONS
@@ -82,7 +83,8 @@ def analyze_local_skill(
     tool_ids: Optional[Sequence[str]] = None,
     tool_targets: Optional[Sequence[LocalToolTarget]] = None,
 ) -> dict:
-    if tool_targets is None:
+    default_targets = tool_targets is None
+    if default_targets:
         tool_targets = default_local_tool_targets()
     source = _skill_dir(source_path)
     record = scan_skill("local-import", source, source / "SKILL.md")
@@ -92,6 +94,13 @@ def analyze_local_skill(
     skill_id = str(manifest.get("skill_id") or record.skill_id)
     manifest_data = _manifest_for(record, manifest, skill_id=skill_id, scope=scope, targets=targets)
     desired_hash = _desired_content_hash(record, manifest_data)
+    if default_targets and scope == "project":
+        tool_targets = tuple(
+            LocalToolTarget(target.tool_id, target.name,
+                            project_tool_root(manifest_data, target.tool_id) or target.root,
+                            target.target_alias)
+            for target in tool_targets
+        )
     selected = _selected_tool_targets(tool_targets, tool_ids)
     target_items = [_target_status(source, skill_id, manifest_data, record.content_hash, desired_hash, target) for target in selected]
     risk = _risk_summary(record, source)
@@ -387,9 +396,11 @@ def _target_status(source: Path, skill_id: str, manifest: dict, raw_source_hash:
     if target_path.exists() and not same_path:
         existing_hash = scan_skill(target.tool_id, target_path.resolve(), target_path.resolve() / "SKILL.md").content_hash
     action = "install_new"
-    allowed = installed
+    project_root = project_tool_root(manifest, target.tool_id)
+    can_initialize_project = project_root is not None and _same_path(root, project_root)
+    allowed = installed or can_initialize_project
     reason = None
-    if not installed:
+    if not installed and not can_initialize_project:
         action = "skip"
         allowed = False
         reason = "tool root not found on this device"

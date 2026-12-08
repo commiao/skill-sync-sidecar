@@ -7,6 +7,7 @@ from typing import Iterable, Mapping, Optional
 
 from .config import sidecar_skills_root
 from .scanner import scan_roots
+from .project_tools import observed_project_roots
 
 
 ToolRoot = tuple[str, str, tuple[Path, ...], str]
@@ -25,6 +26,14 @@ DEFAULT_TOOL_ROOTS: tuple[ToolRoot, ...] = (
     ("workbuddy", "WorkBuddy", (Path.home() / ".workbuddy" / "skills",), "WorkBuddy 技能目录"),
     ("deepseek-harness", "DeepSeek Harness", (Path.home() / ".dsh" / "skills",), "DeepSeek Harness 技能目录"),
 )
+
+
+def default_device_tool_roots() -> tuple[ToolRoot, ...]:
+    projects = observed_project_roots(sidecar_skills_root())
+    return tuple(
+        (tool, name, tuple(dict.fromkeys((*roots, *projects.get(tool, ())))), role)
+        for tool, name, roots, role in DEFAULT_TOOL_ROOTS
+    )
 
 
 def select_device_tool_roots(root_overrides: Mapping[str, Iterable[Path]]) -> tuple[ToolRoot, ...]:
@@ -53,7 +62,7 @@ def build_device_tool_status(
 ) -> list[dict]:
     measured = measured_at or datetime.now(timezone.utc).isoformat()
     tools = []
-    for tool_id, name, roots, role in tool_roots or DEFAULT_TOOL_ROOTS:
+    for tool_id, name, roots, role in (default_device_tool_roots() if tool_roots is None else tool_roots):
         root_paths = [Path(root).expanduser() for root in roots]
         installed_paths = [path for path in root_paths if path.exists()]
         plugins = _tool_plugin_inventory((plugin_manifests or {}).get(tool_id))
