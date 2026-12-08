@@ -139,6 +139,19 @@ profile:
 scripts/verify-release.sh nas-dashboard-only
 ```
 
+When main contains unrelated changes that are not part of this NAS release, a
+UI-only candidate can start from the already-deployed mainline commit. Confirm
+that full commit against the actual NAS marker and source first, then use:
+
+```bash
+SKILL_SYNC_NAS_RELEASE_BASE=<verified-deployed-full-sha> scripts/verify-release.sh nas-dashboard-only
+```
+
+The explicit base must be an ancestor of both real fetched `origin/main` and the
+candidate. The same full tests, compile, package smoke and path allowlist still
+run. Merge the reviewed candidate into main before publishing; an alternate base
+does not authorize unpublished code or unrelated runtime changes.
+
 The profile belongs only to the `skill-sync-sidecar` project: its validator checks
 the repository package identity before applying the service-specific allowlist.
 Other projects use their own release contracts and the normal full gate.
