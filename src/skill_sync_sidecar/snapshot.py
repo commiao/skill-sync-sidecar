@@ -32,6 +32,7 @@ def write_snapshot(summary: ScanSummary, output_dir: Path, label: str | None = N
                 "source": skill.source,
                 "skill_id": skill.skill_id,
                 "scope": skill.scope,
+                **skill.management,
                 "name": skill.name,
                 "description": skill.description,
                 "targets": skill.targets,

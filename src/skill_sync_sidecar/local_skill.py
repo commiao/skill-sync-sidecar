@@ -344,8 +344,9 @@ def _manifest_for(record, manifest: dict, *, skill_id: str, scope: str, targets:
             "encryption": str((manifest.get("security") or {}).get("encryption", "none")),
         },
     }
-    if isinstance(manifest.get("project"), dict):
-        data["project"] = manifest["project"]
+    for key in ("ownership", "provenance", "project", "project_id", "project_name", "project_path"):
+        if key in manifest:
+            data[key] = manifest[key]
     return data
 
 
@@ -355,6 +356,25 @@ def _selected_tool_targets(targets: Sequence[LocalToolTarget], tool_ids: Optiona
     if unknown:
         raise LocalSkillError(f"unknown local tool target: {', '.join(sorted(unknown))}")
     return [target for target in targets if not selected or target.tool_id in selected]
+
+
+def _project_install_root_allowed(root: Path, manifest: dict, target: LocalToolTarget) -> bool:
+    if target.tool_id == "sidecar":
+        return True  # The canonical store is explicitly allowed to hold mixed scopes.
+    project = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
+    value = manifest.get("project_path") or project.get("path")
+    if not isinstance(value, str) or not value.strip():
+        return False
+    project_root = Path(value).expanduser()
+    if not project_root.is_absolute() or project_root.resolve() == Path.home().resolve():
+        return False
+    resolved_root, resolved_project = root.resolve(), project_root.resolve()
+    try:
+        resolved_root.relative_to(resolved_project)
+    except ValueError:
+        return False
+    allowed = [project_root / "skills"] + [project_root / tool / "skills" for tool in (".codex", ".claude", ".cursor", ".agents", ".qoder", ".dsh", ".workbuddy")]
+    return resolved_root in {path.resolve() for path in allowed}
 
 
 def _target_status(source: Path, skill_id: str, manifest: dict, raw_source_hash: str, desired_hash: str, target: LocalToolTarget) -> dict:
@@ -373,6 +393,10 @@ def _target_status(source: Path, skill_id: str, manifest: dict, raw_source_hash:
         action = "skip"
         allowed = False
         reason = "tool root not found on this device"
+    elif manifest.get("scope") == "project" and not _project_install_root_allowed(root, manifest, target):
+        action = "skip"
+        allowed = False
+        reason = "project-private Skill requires its declared project root; global tool installation is blocked"
     elif target.tool_id != "sidecar" and _links_into_canonical(target_path, root):
         # 切换后各工具里是指向正本的软链，由 fanout 维护：正本一更新它就是新内容。
         # 照常「替换」会把软链换成实体副本，悄悄退出软链方案（T-0260）。
