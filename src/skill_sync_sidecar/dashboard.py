@@ -377,7 +377,10 @@ def build_gateway_status(
         "local_workspace": _local_workspace_model(devices, device_tools, blocked_items),
         "central_repository": _central_repository_model(status, snapshot=snapshot, tools=tools, blocked_items=blocked_items),
         "device_map": _device_map_model(devices, planned_devices, device_tools, blocked_items),
-        "skill_inventory": _skill_inventory_model(device_tools, central_skills=snapshot.get("skills"), blocked_items=blocked_items),
+        "skill_inventory": _skill_inventory_model(
+            device_tools, central_skills=snapshot.get("skills"), blocked_items=blocked_items,
+            ownership_catalog=_load_skill_ownership_catalog(cache.cache_dir.parent / "skill-ownership.json"),
+        ),
     }
     return status
 
@@ -1594,7 +1597,39 @@ def _central_snapshot_skill_items(snapshot_dir: Path, *, index: Optional[dict] =
     return items
 
 
-def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, blocked_items: list[dict]) -> dict:
+def _load_skill_ownership_catalog(path: Path) -> dict:
+    """Read an optional private, version-bound display catalog; never edit Skills."""
+    if not path.exists():
+        return {"state": "missing", "entries": []}
+    try:
+        if path.stat().st_size > 2_000_000:
+            raise ValueError("catalog too large")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("entries"), list):
+            raise ValueError("unsupported catalog")
+        entries = []
+        for entry in data["entries"]:
+            if not isinstance(entry, dict):
+                raise ValueError("invalid entry")
+            skill_id, digest = entry.get("skill_id"), entry.get("content_hash")
+            owner, source = entry.get("ownership"), entry.get("source")
+            if (not isinstance(skill_id, str) or not skill_id.strip()
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)
+                    or owner not in {"self", "third-party"}
+                    or not isinstance(source, str) or not source.strip()):
+                raise ValueError("incomplete evidence")
+            entries.append({
+                "skill_id": skill_id, "content_hash": digest, "ownership": owner,
+                "source": source[:120], "basis": str(entry.get("basis") or "已核对来源记录")[:500],
+                "customized": entry.get("customized") is True,
+            })
+        return {"state": "loaded", "entries": entries}
+    except (OSError, ValueError, TypeError):
+        return {"state": "invalid", "entries": [], "message": "来源核验记录不可用，未据此分类"}
+
+
+def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, blocked_items: list[dict], ownership_catalog: Optional[dict] = None) -> dict:
     central_items = central_skills if isinstance(central_skills, list) else []
     by_skill: dict[str, dict] = {}
     central_ids = set()
@@ -1675,8 +1710,15 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
         entry["sync_state"] = _inventory_sync_state(items)
         entry["pending"] = len(items)
 
+    evidence_by_skill: dict[str, list[dict]] = {}
+    for evidence in (ownership_catalog or {}).get("entries", []):
+        evidence_by_skill.setdefault(evidence["skill_id"], []).append(evidence)
     items = []
     for entry in by_skill.values():
+        evidence = evidence_by_skill.get(entry["skill_id"], [])
+        if evidence:
+            hashes = {record.get("content_hash") for record in [entry["central"], *entry["installations"]]}
+            entry["ownership_evidence"] = [dict(record) for record in evidence if record["content_hash"] in hashes]
         installs = entry.get("installations") if isinstance(entry.get("installations"), list) else []
         devices = sorted({str(item.get("device_id")) for item in installs if item.get("device_id")})
         tools = sorted({str(item.get("tool_id")) for item in installs if item.get("tool_id")})
@@ -1705,6 +1747,9 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
     items.sort(key=lambda item: (0 if item.get("pending") else 1, str(item.get("skill_id") or "")))
     return {
         "title": "Skill 清单",
+        "ownership_catalog": {"state": (ownership_catalog or {}).get("state", "missing"),
+                              "message": (ownership_catalog or {}).get("message", ""),
+                              "matched_items": sum(bool(item.get("ownership_evidence")) for item in items)},
         "scope": "current-client",
         "summary": "按 skill 查看共享库和各工具安装状态；首页只显示下一步，完整列表放在这里。",
         "total": len(items),
@@ -6845,7 +6890,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             <legend>工具</legend>
             <div id="skill-tool-options" class="skill-dimension-options" role="group" aria-label="工具分类"></div>
           </fieldset>
-          <p class="skill-dimensions-note">同一 Skill 可出现在多个页签 · 绿色为安装记录，蓝色为仓库适用声明 · 归属未声明时保留待确认</p>
+          <p class="skill-dimensions-note">同一 Skill 可出现在多个页签 · 绿色为安装记录，蓝色为仓库适用声明 · 按明确声明或已核实来源识别归属，证据不足时待确认</p>
         </div>
         <div class="skill-inventory-filters" aria-label="Skill 清单筛选">
           <label class="skill-search-field"><span aria-hidden="true">⌕</span><input id="skill-inventory-search" type="search" placeholder="搜索 Skills…"></label>
@@ -12474,16 +12519,42 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function skillOwnership(item, location) {
       const declared = new Set();
-      const evidence = [];
+      const declaredSources = [];
       skillManagementRecords(item, location).forEach((record) => {
         const provenance = record.provenance && typeof record.provenance === "object" ? record.provenance : {};
         const value = String(record.ownership || provenance.ownership || provenance.kind || "").toLowerCase();
         if (["self", "self-developed", "first-party", "自研"].includes(value)) declared.add("self");
         if (["third-party", "third_party", "external", "三方"].includes(value)) declared.add("third-party");
-        if (provenance.source || provenance.repository) evidence.push(String(provenance.source || provenance.repository));
+        if (provenance.source || provenance.repository) declaredSources.push(String(provenance.source || provenance.repository));
       });
-      const id = declared.size === 1 ? [...declared][0] : "unknown";
-      return {id, label: id === "self" ? "自研" : (id === "third-party" ? "三方" : "归属待确认"), detail: declared.size > 1 ? "来源声明存在冲突，待核实" : (evidence.join(" · ") || "以明确的归属声明为准")};
+      let id = "unknown", source = "", detail = "缺少可核实的来源记录", customized = false;
+      if (declared.size) {
+        id = declared.size === 1 ? [...declared][0] : "unknown";
+        detail = declared.size > 1 ? "来源声明存在冲突，待核实" : (declaredSources.join(" · ") || "明确的归属声明");
+      } else {
+        const current = inventoryDeviceKey(currentClientId());
+        const pairs = skillInstallationPairs(item).filter((pair) => {
+          const local = inventoryDeviceKey(pair.device_id) === current;
+          return location === "repository" ? false : (location === "local" ? local : (location === "other" ? !local : true));
+        });
+        const records = location === "local" || location === "other" ? pairs : [item.central || {}, ...pairs];
+        const hashes = new Set(records.map((record) => record.content_hash).filter(Boolean));
+        const evidence = (Array.isArray(item.ownership_evidence) ? item.ownership_evidence : []).filter((record) =>
+          record && record.skill_id === item.skill_id && hashes.has(record.content_hash) &&
+          ["self", "third-party"].includes(record.ownership) && record.source
+        );
+        const inferred = new Set(evidence.map((record) => record.ownership));
+        if (inferred.size === 1) {
+          id = [...inferred][0];
+          source = [...new Set(evidence.map((record) => String(record.source)))].join(" / ");
+          customized = id === "third-party" && evidence.some((record) => record.customized === true);
+          detail = "来源核验 · " + [...new Set(evidence.map((record) => `${record.source}：${record.basis || "版本摘要匹配"}`))].join("；");
+        } else if (inferred.size > 1) {
+          detail = "来源核验记录存在冲突，待核实";
+        }
+      }
+      const label = id === "self" ? "自研" : (id === "third-party" ? "三方" : "归属待确认");
+      return {id, label, source, customized, detail};
     }
 
     function skillProjects(item, location) {
@@ -12853,7 +12924,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     function skillLocationBadges(item) {
       const location = selectValue("skill-inventory-location-filter");
       const owner = skillOwnership(item, location);
-      const ownerBadge = `<span class="skill-owner-badge ${owner.id}" title="${escapeHtml(owner.detail)}">${owner.label}</span>`;
+      const ownerBadge = `<span class="skill-owner-badge ${owner.id}" title="${escapeHtml(owner.detail)}">${owner.label}${owner.source ? " · " + escapeHtml(owner.source) : ""}${owner.customized ? " · 本地定制" : ""}</span>`;
       const projects = skillProjects(item, location);
       const projectBadges = effectiveSkillScope(item) === "project"
         ? (projects.length ? projects.map((project) => `<span class="skill-project-badge" title="${escapeHtml(project.path || project.id)}">项目 · ${escapeHtml(project.name)}</span>`).join("") : '<span class="skill-project-badge unknown">项目待确认</span>') : "";

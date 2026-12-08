@@ -350,11 +350,36 @@ these fields (directly or under `metadata`), the dashboard preserves them:
 }
 ```
 
-`ownership` accepts `self` and `third-party`; absent or conflicting declarations
-remain unknown. A tool installation or repository publication is not evidence of
-authorship. This interface does not infer self ownership from an account name,
-a Skill name, or an install directory and does not rewrite Skill manifests.
-Existing reporters that do not supply these fields remain explicitly unclassified.
+`ownership` accepts `self` and `third-party`. Explicit declarations take priority;
+conflicting declarations remain unknown. A tool installation or repository
+publication alone is not evidence of authorship. This interface does not infer
+self ownership from an account name or a Skill name and does not rewrite manifests.
+
+The read-only Gateway can also use a private reviewed source catalog at
+`<cache-dir>/../skill-ownership.json` (`/cache/skill-ownership.json` with the example
+Compose). Keep its authoritative copy and review evidence in a private operations
+repository; never commit a personal inventory into the public source repository.
+The file is optional and has this schema:
+
+```json
+{"version":1,"entries":[{"skill_id":"example","content_hash":"<64 lowercase hex characters>","ownership":"third-party","source":"Vendor suite","basis":"Reviewed installation receipt and source package","customized":false}]}
+```
+
+Each entry binds a reviewed origin to an exact inventory content hash. Unknown
+versions stay unclassified until reviewed. Source records may come from installer
+receipts, verified vendor packages, or tracked first-party source; common name
+prefixes are not proof. Preserve third-party origin for local modifications and
+set `customized` only when verified; self-authored additions in a fork need their
+own evidence. The UI shows source names and a basis tooltip, respects the selected
+repository/device tab, and lets explicit declarations override these inferences.
+Conflicting evidence stays unknown. `dashboard.skill_inventory.ownership_catalog`
+reports missing/loaded/invalid state and the matched item count; malformed catalogs
+fail closed without preventing the rest of the dashboard from loading.
+
+Back up the previous catalog (or record its absence) with the Gateway image and
+source before replacing it atomically. Rollback restores both the previous image
+and catalog. This display catalog never writes to WebDAV, installations, or Skill
+manifests. The Mac provider does not need a release for a Gateway-only catalog.
 
 Project-private records also accept `project`, `project_id`, `project_name`, and
 `project_path`. If none is supplied, only a project-shaped `skills/<skill>` or
