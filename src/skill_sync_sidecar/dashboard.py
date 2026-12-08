@@ -11798,12 +11798,61 @@ DASHBOARD_HTML = r"""<!doctype html>
       return { id: g, label: SKILL_GROUP_LABELS[g] || g };
     }
 
+    // Module evidence follows the selected location, so another device's path
+    // or a repository declaration never supplies a local package membership.
+    function skillModuleRecords(item, location = 'all') {
+      const central = item.central || {};
+      if (location === 'repository') return [central];
+      const current = inventoryDeviceKey(currentClientId());
+      const pairs = skillInstallationPairs(item).filter((record) => {
+        const local = inventoryDeviceKey(record.device_id) === current;
+        return location === 'local' ? local : (location === 'other' ? !local : true);
+      });
+      return location === 'local' || location === 'other' ? pairs : [item, central, ...pairs];
+    }
+
+    function skillProjectModuleIdentity(item, location, owner) {
+      if (owner.id !== 'self') return null;
+      const projects = new Map(), repositories = new Set();
+      let complete = false, invalid = false;
+      skillModuleRecords(item, location).forEach((record) => {
+        const provenance = record.provenance && typeof record.provenance === 'object' ? record.provenance : {};
+        const declared = String(record.ownership || provenance.ownership || provenance.kind || '').toLowerCase();
+        if (!['self', 'self-developed', 'first-party', '自研'].includes(declared)) return;
+        const project = record.project && typeof record.project === 'object' ? record.project : {};
+        const id = String(project.id || record.project_id || '').trim();
+        if (id) projects.set(id, String(project.name || record.project_name || id));
+        let repository = '';
+        if (provenance.repository) {
+          try {
+            const url = new URL(String(provenance.repository));
+            const path = url.pathname.replace(/\/+$/, '').replace(/\.git$/i, '');
+            if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || path.split('/').filter(Boolean).length < 2) throw new Error('not a repository identity');
+            repository = `${url.origin}${path}`;
+            repositories.add(repository);
+          } catch (_) { invalid = true; }
+        }
+        if (id && repository) complete = true;
+      });
+      if (invalid || !complete || projects.size !== 1 || repositories.size !== 1) return null;
+      const [id, name] = [...projects][0], repository = [...repositories][0];
+      const labels = {'fleet-ops':'Fleet Ops', 'kg-hub':'KG Hub', 'zhaopin':'招聘监控', 'wechat':'公众号 / WeChat'};
+      const label = labels[id] || name;
+      const key = `project:${JSON.stringify([id, repository])}`;
+      return {key, label, hint:`自研项目 · ${name}`, mark:label.slice(0,1).toUpperCase(), search:`${key} ${label} ${name} ${id}`};
+    }
+
     // Modules describe a package/family, independently of authorship or purpose.
     function skillModuleIdentity(item, location = 'all') {
       const id = String(item.skill_id || '').toLowerCase();
       const family = (key, label, hint, mark) => ({key, label, hint, mark, search:`${key} ${label} ${hint}`});
       const owner = skillOwnership(item, location);
       if (owner.id === 'third-party' && owner.source === 'Cursor 内置') return family('cursor-builtin','Cursor 内置','Cursor 官方内置技能 · builtin','C');
+      if (owner.id === 'third-party' && owner.source === 'claude-mem') return family('claude-mem','Claude Mem','claude-mem · 记忆与协作套件','M');
+      if (owner.id === 'third-party' && owner.source === 'GStack') return family('gstack','GStack 套件','gstack','G');
+      if (owner.id === 'third-party' && owner.source === 'Anthropic' && ['docx','pdf','mcp-builder','skill-creator'].includes(id)) return family('anthropic-skills','Anthropic 官方 Skills','anthropics/skills · 官方技能集合','A');
+      const project = skillProjectModuleIdentity(item, location, owner);
+      if (project) return project;
       if (/^(?:aliyun|alibabacloud)(?:[-:]|$)/.test(id)) return family('aliyun','阿里云','aliyun · alibabacloud','A');
       if (/^(?:lark|feishu)(?:[-:]|$)/.test(id)) return family('lark','飞书 / Lark','feishu · lark','飞');
       if (/^gstack(?:[-:]|$)/.test(id)) return family('gstack','GStack 套件','gstack','G');
@@ -11812,7 +11861,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       // A nested skills/<package>/<child> path is concrete package evidence.
       // Do not infer modules from broad topics such as task-, plan- or review-.
       const packages = new Set();
-      const records = [item, item.central || {}, ...(Array.isArray(item.installations) ? item.installations : [])];
+      const records = skillModuleRecords(item, location);
       records.forEach((record) => {
         [record.path,record.source_path].forEach((value) => {
           const path = String(value || '').replace(/\\/g,'/');
