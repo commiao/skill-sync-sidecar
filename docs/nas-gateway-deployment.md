@@ -428,6 +428,21 @@ verification for the current maintenance tab. Names, installation in Cursor, or
 a `skills-cursor` directory alone do not establish built-in membership; stale,
 conflicting or missing provenance stays ungrouped.
 
+Version-matched reviewed sources also associate unprefixed Claude Mem and
+flattened GStack members with their suites. The reviewed Anthropic source plus
+membership in its official collection (`docx`, `pdf`, `mcp-builder`, and
+`skill-creator`) identifies the Anthropic Skills module; a shared vendor alone
+does not associate unrelated products.
+
+Self-developed Skills can form a module when records in the selected location
+explicitly declare self ownership, a single project ID and a single repository
+identity together. Repository URLs normalize a trailing slash and `.git` suffix;
+conflicting projects/repositories, incomplete declarations and invalid URLs do
+not establish membership. Separate projects in the same repository remain
+separate modules. This works independently of public/private Skill scope and
+does not rewrite ownership or project metadata. Package-path evidence likewise
+uses only records from the selected location, rather than another device.
+
 A module with multiple members in the current maintenance tab starts collapsed;
 independent Skills remain normal rows. Expanded children retain all existing
 publication, installation, tool and read-only boundaries. Module headers count

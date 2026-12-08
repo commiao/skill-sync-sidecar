@@ -52,7 +52,7 @@ class OpsStatusTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute module grouping")
     def test_modules_follow_families_and_package_paths_without_topic_or_ownership_guesses(self):
-        names = ["skillOwnership", "skillManagementRecords", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
+        names = ["skillOwnership", "skillManagementRecords", "skillModuleRecords", "skillProjectModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -155,6 +155,46 @@ location='local';query='';currentSkillInventoryModel={items:[...understanding,..
 html=renderSkillInventoryGroups(currentSkillInventoryModel.items);
 assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,2,'the two packages remain separate');
 assert.equal(JSON.stringify(cursorItems),cursorBefore);
+
+const sourced=(id,source)=>local(id,'published',{
+ central:{state:'published',content_hash:'checked'},
+ installations:[{device_id:'mac',tool_id:'cursor',content_hash:'checked'}],
+ ownership_evidence:[{skill_id:id,content_hash:'checked',ownership:'third-party',source}]
+});
+const mem=[sourced('mem-search','claude-mem'),sourced('make-plan','claude-mem'),sourced('babysit','claude-mem'),local('claude-mem')];
+assert.ok(mem.every(item=>skillModuleIdentity(item,'local').key==='claude-mem'));
+assert.equal(skillModuleIdentity(sourced('flattened-child','GStack'),'local').key,'gstack');
+const anthropic=['docx','pdf','mcp-builder','skill-creator'].map(id=>sourced(id,'Anthropic'));
+assert.ok(anthropic.every(item=>skillModuleIdentity(item,'local').key==='anthropic-skills'));
+assert.equal(skillModuleIdentity(sourced('another-product','Anthropic'),'local'),null,'same company is not automatically a module');
+const staleMem=sourced('mem-search','claude-mem');staleMem.installations[0].content_hash='new';
+assert.equal(skillModuleIdentity(staleMem,'local'),null);assert.equal(skillModuleIdentity(staleMem,'repository').key,'claude-mem');
+assert.equal(skillModuleIdentity({...sourced('make-plan','claude-mem'),ownership:'self'},'local'),null);
+const own=(id,project='demo',repository='https://github.com/example/demo')=>local(id,'published',{
+ central:{state:'published',ownership:'self',provenance:{ownership:'self',repository},project:{id:project,name:project}},
+ installations:[{device_id:'mac',tool_id:'cursor',ownership:'self',provenance:{ownership:'self',repository},project:{id:project,name:project}}]
+});
+const selfItems=[own('first'),own('second')],selfBefore=JSON.stringify(selfItems);
+assert.equal(skillModuleIdentity(selfItems[0],'local').key,skillModuleIdentity(selfItems[1],'local').key);
+assert.equal(skillModuleIdentity(own('third','demo','https://github.com/example/demo.git/'),'local').key,skillModuleIdentity(selfItems[0],'local').key);
+assert.notEqual(skillModuleIdentity(own('other-project','another'),'local').key,skillModuleIdentity(selfItems[0],'local').key,'projects within a repository stay distinct');
+assert.notEqual(skillModuleIdentity(own('other-repository','demo','https://github.com/other/demo'),'local').key,skillModuleIdentity(selfItems[0],'local').key);
+const conflict=own('conflict');conflict.installations.push({...conflict.installations[0],provenance:{ownership:'self',repository:'https://github.com/other/demo'}});
+assert.equal(skillModuleIdentity(conflict,'local'),null);
+const invalid=own('invalid','demo','https://github.com/example/demo?token=secret');assert.equal(skillModuleIdentity(invalid,'local'),null);
+assert.equal(skillModuleIdentity(own('host-only','demo','https://github.com/example'),'local'),null);
+const repoOnly=own('repo-only');repoOnly.installations[0]={device_id:'mac',tool_id:'cursor'};
+assert.equal(skillModuleIdentity(repoOnly,'local'),null);assert.ok(skillModuleIdentity(repoOnly,'repository'));
+const remote=own('remote');remote.installations[0].device_id='oc-vps';
+assert.equal(skillModuleIdentity(remote,'local'),null);assert.ok(skillModuleIdentity(remote,'other'));
+const different=own('different-location');different.installations.push({...different.installations[0],device_id:'oc-vps',project:{id:'other',name:'other'}});
+assert.ok(skillModuleIdentity(different,'local'));assert.ok(skillModuleIdentity(different,'other'));assert.equal(skillModuleIdentity(different,'all'),null);
+const remotePath=local('plain','published',{installations:[{device_id:'mac',tool_id:'cursor',path:'/skills/plain'},{device_id:'oc-vps',tool_id:'openclaw',path:'/skills/package/plain'}]});
+assert.equal(skillModuleIdentity(remotePath,'local'),null);assert.equal(skillModuleIdentity(remotePath,'other').key,'package:package');
+const combined=[...mem,...anthropic,...selfItems];currentSkillInventoryModel={items:combined};query='';location='local';
+html=renderSkillInventoryGroups(combined);assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,3);assert.ok(!html.includes(' open>'));
+query='Claude Mem';assert.ok(mem.every(item=>skillModuleSearchText(item,'local').includes(query)));assert.ok(renderSkillInventoryGroups(mem).includes(' open>'));
+query='';assert.equal(JSON.stringify(selfItems),selfBefore);
 """
         result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -188,7 +228,7 @@ assert.equal(JSON.stringify(cursorItems),cursorBefore);
             self.assertEqual(_load_skill_ownership_catalog(path)["entries"], [])
 
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleRecords", "skillProjectModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
