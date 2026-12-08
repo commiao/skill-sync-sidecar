@@ -157,6 +157,6 @@ def assert_tool_not_removed(tool_id: str) -> None:
 
 def managed_tool_roots() -> tuple:
     # Keep canonical observation independent of which applications are shown.
-    from .tool_status import DEFAULT_TOOL_ROOTS
+    from .tool_status import default_device_tool_roots
     enabled = {entry["id"] for entry in get_tool_registry()["tools"] if entry["registered"]}
-    return tuple(entry for entry in DEFAULT_TOOL_ROOTS if entry[0] == "sidecar" or entry[0] in enabled)
+    return tuple(entry for entry in default_device_tool_roots() if entry[0] == "sidecar" or entry[0] in enabled)

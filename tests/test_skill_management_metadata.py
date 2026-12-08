@@ -81,6 +81,50 @@ class SkillManagementMetadataTest(unittest.TestCase):
             targets = [LocalToolTarget('codex', 'Global', global_root, 'codex')]
             self.assertFalse(analyze_local_skill(source, tool_targets=targets)['tools'][0]['allowed'])
 
+class ProjectToolRoutingTest(unittest.TestCase):
+    def test_default_install_creates_declared_project_directory_and_observes_real_files(self):
+        from unittest.mock import patch
+        from skill_sync_sidecar.project_tools import observed_project_roots
+        from skill_sync_sidecar.tool_status import build_device_tool_status
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / 'project'
+            project.mkdir()
+            (project / '.git').mkdir()
+            canonical = root / 'canonical'
+            canonical.mkdir()
+            source = root / 'source' / 'demo-private'
+            SkillManagementMetadataTest().make_skill(source, project)
+            targets = (LocalToolTarget('sidecar', 'Canonical', canonical, 'sidecar'),
+                       LocalToolTarget('codex', 'Codex', root / 'global', 'codex'))
+            with patch('skill_sync_sidecar.local_skill.default_local_tool_targets', return_value=targets):
+                plan = analyze_local_skill(source, tool_ids=['codex'])
+                self.assertEqual(plan['tools'][0]['target_path'], str(project.resolve() / '.agents/skills/demo-private'))
+                self.assertTrue(plan['tools'][0]['allowed'])
+                self.assertEqual(observed_project_roots(canonical), {})
+                install_local_skill(source, yes=True, allow_local_writes=True)
+            observed = observed_project_roots(canonical)
+            self.assertEqual(observed['codex'], (project.resolve() / '.agents/skills',))
+            status = build_device_tool_status([('codex', 'Codex', observed['codex'], 'project')])[0]
+            self.assertEqual(status['skills'], 1)
+            self.assertEqual(status['skill_items'][0]['project']['id'], 'demo')
+            self.assertFalse((root / 'global/demo-private').exists())
+
+    def test_project_roots_reject_missing_project_home_and_symlink_escape(self):
+        from skill_sync_sidecar.project_tools import project_tool_root
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project, outside = root / 'project', root / 'outside'
+            project.mkdir(); outside.mkdir()
+            manifest = {'scope': 'project', 'project': {'path': str(project)}}
+            self.assertIsNone(project_tool_root(manifest, 'codex'))
+            (project / '.git').mkdir()
+            (project / '.agents').symlink_to(outside, target_is_directory=True)
+            self.assertIsNone(project_tool_root(manifest, 'codex'))
+            self.assertIsNone(project_tool_root(manifest, 'doubao'))
+            manifest['project']['path'] = str(Path.home())
+            self.assertIsNone(project_tool_root(manifest, 'codex'))
+
 
 if __name__ == '__main__':
     unittest.main()
