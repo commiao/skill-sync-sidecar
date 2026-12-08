@@ -52,7 +52,7 @@ class OpsStatusTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute module grouping")
     def test_modules_follow_families_and_package_paths_without_topic_or_ownership_guesses(self):
-        names = ["skillOwnership", "skillManagementRecords", "skillModuleRecords", "skillProjectModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
+        names = ["skillOwnership", "skillManagementRecords", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -196,6 +196,28 @@ const different=own('different-location');different.installations.push({...diffe
 assert.ok(skillModuleIdentity(different,'local'));assert.ok(skillModuleIdentity(different,'other'));assert.equal(skillModuleIdentity(different,'all'),null);
 const remotePath=local('plain','published',{installations:[{device_id:'mac',tool_id:'cursor',path:'/skills/plain'},{device_id:'oc-vps',tool_id:'openclaw',path:'/skills/package/plain'}]});
 assert.equal(skillModuleIdentity(remotePath,'local'),null);assert.equal(skillModuleIdentity(remotePath,'other').key,'package:package');
+// Reviewed module evidence is independent of ownership and version/location bound.
+const reviewed=(id,hash='local')=>local(id,'published',{
+ central:{state:'published',content_hash:'repo'},
+ installations:[{device_id:'mac',tool_id:'codex',content_hash:hash},{device_id:'oc-vps',tool_id:'openclaw',content_hash:'remote'}],
+ module_evidence:[{skill_id:id,content_hash:'local',module_key:'reviewed:demo',label:'Demo <module>'}]
+});
+const reviewedItems=[reviewed('child-one'),reviewed('child-two')];
+assert.equal(skillModuleIdentity(reviewedItems[0],'local').key,'reviewed:demo');
+assert.equal(skillOwnership(reviewedItems[0],'local').id,'unknown','a module record never grants authorship');
+assert.equal(skillModuleIdentity(reviewedItems[0],'repository'),null);assert.equal(skillModuleIdentity(reviewedItems[0],'other'),null);assert.equal(skillModuleIdentity(reviewedItems[0],'all'),null);
+assert.equal(skillModuleIdentity(reviewed('child-one','new-version'),'local'),null);
+const multiple=reviewed('multi');multiple.installations.push({device_id:'mac',tool_id:'cursor',content_hash:'unreviewed'});
+assert.equal(skillModuleIdentity(multiple,'local'),null,'every selected version needs its own review');
+multiple.module_evidence.push({skill_id:'multi',content_hash:'unreviewed',module_key:'reviewed:demo',label:'Demo <module>'});assert.ok(skillModuleIdentity(multiple,'local'));
+multiple.module_evidence[1].module_key='another';assert.equal(skillModuleIdentity(multiple,'local'),null);
+multiple.module_evidence[1].module_key='reviewed:demo';multiple.module_evidence[1].label='Different';assert.equal(skillModuleIdentity(multiple,'local'),null);
+const absentHash=reviewed('absent');absentHash.installations.push({device_id:'mac',tool_id:'cursor'});assert.equal(skillModuleIdentity(absentHash,'local'),null);
+const wrongId=reviewed('wrong');wrongId.module_evidence[0].skill_id='elsewhere';assert.equal(skillModuleIdentity(wrongId,'local'),null);
+const declaredProject=own('declared-project');declaredProject.installations[0].content_hash='local';declaredProject.module_evidence=[{skill_id:'declared-project',content_hash:declaredProject.installations[0].content_hash,module_key:'wrong',label:'Wrong'}];
+assert.notEqual(skillModuleIdentity(declaredProject,'local').key,'wrong','explicit project wins over conflicting display evidence');
+location='local';query='';currentSkillInventoryModel={items:reviewedItems};html=renderSkillInventoryGroups(reviewedItems);assert.ok(!html.includes(' open>'));assert.ok(html.includes('Demo &lt;module&gt;'));assert.ok(!html.includes('Demo <module>'));
+query='Demo';assert.ok(renderSkillInventoryGroups(reviewedItems).includes(' open>'));query='';
 const combined=[...mem,...anthropic,...selfItems];currentSkillInventoryModel={items:combined};query='';location='local';
 html=renderSkillInventoryGroups(combined);assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,3);assert.ok(!html.includes(' open>'));
 query='Claude Mem';assert.ok(mem.every(item=>skillModuleSearchText(item,'local').includes(query)));assert.ok(renderSkillInventoryGroups(mem).includes(' open>'));
@@ -204,6 +226,32 @@ query='';assert.equal(JSON.stringify(selfItems),selfBefore);
         result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
+
+    def test_reviewed_module_catalog_is_validated_and_never_changes_ownership(self):
+        from skill_sync_sidecar.dashboard import _load_skill_ownership_catalog, _skill_inventory_model
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "skill-ownership.json"
+            record = {"skill_id": "child", "content_hash": "a" * 64,
+                      "module_key": "reviewed:demo", "label": "Demo", "basis": "shared runtime"}
+            path.write_text(json.dumps({"version": 1, "entries": [], "modules": [record]}))
+            catalog = _load_skill_ownership_catalog(path)
+            self.assertEqual(catalog["state"], "loaded")
+            skills = [{"skill_id": "child", "content_hash": "a" * 64}]
+            before = json.dumps(skills)
+            model = _skill_inventory_model([], central_skills=skills, blocked_items=[], ownership_catalog=catalog)
+            self.assertEqual(model["items"][0]["module_evidence"], [record])
+            self.assertNotIn("ownership_evidence", model["items"][0])
+            self.assertNotIn("ownership", model["items"][0])
+            self.assertEqual(model["ownership_catalog"]["module_matched_items"], 1)
+            self.assertEqual(json.dumps(skills), before)
+            skills[0]["content_hash"] = "b" * 64
+            model = _skill_inventory_model([], central_skills=skills, blocked_items=[], ownership_catalog=catalog)
+            self.assertEqual(model["items"][0]["module_evidence"], [])
+            for bad in (None, {}, [None], [{**record, "content_hash": "invalid"}],
+                        [{**record, "module_key": ""}], [{**record, "label": 4}],
+                        [{**record, "module_key": "bad\nkey"}], [{**record, "label": "x" * 121}]):
+                path.write_text(json.dumps({"version": 1, "entries": [], "modules": bad}))
+                self.assertEqual(_load_skill_ownership_catalog(path)["state"], "invalid")
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard filtering JavaScript")
     def test_reviewed_ownership_catalog_is_optional_validated_and_version_bound(self):
@@ -233,7 +281,7 @@ query='';assert.equal(JSON.stringify(selfItems),selfBefore);
             self.assertEqual(_load_skill_ownership_catalog(path)["entries"], [])
 
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleRecords", "skillProjectModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
