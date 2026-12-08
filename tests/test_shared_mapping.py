@@ -191,7 +191,11 @@ class SharedMappingTest(unittest.TestCase):
         copy = FanoutTool("doubao", self.tools[0].root, "copy", frozenset({"doubao"}))
         self.group["tools"] = ["doubao"]
         self.configure()
-        self.assertTrue(self.run_mapping(tools=[copy])["shared_groups"]["desktop"]["aligned"])
+        existing = skill(copy.root, "demo", manifest={"scope": "global", "targets": ["doubao"]})
+        (existing / ".gitignore").write_text("cache/\n")
+        first = self.run_mapping(tools=[copy])
+        self.assertTrue(first["shared_groups"]["desktop"]["aligned"])
+        self.assertEqual(first["tools"][0]["executed"][0]["action"], "adopt")
         skill(self.user, "demo", body="v2")
         result = self.run_mapping(tools=[copy])
         self.assertEqual(result["tools"][0]["executed"][0]["action"], "update_copy")

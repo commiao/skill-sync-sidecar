@@ -281,6 +281,7 @@ def _shared_entries(canonical: Path, config_path: Optional[Path] = None) -> list
 def _plan_shared_entry(selected: dict, canonical: Path, tool: FanoutTool, ledger: dict, links: dict) -> dict:
     name = selected["name"]
     base = {k: selected[k] for k in ("name", "shared_group", "source_ref", "source_path", "source_error") if k in selected}
+    base["source_content_hash"] = selected.get("content_hash")
     skill = selected.get("skill")
     reason = selected.get("source_error")
     if skill is not None:
@@ -307,8 +308,12 @@ def _plan_shared_entry(selected: dict, canonical: Path, tool: FanoutTool, ledger
         return {**base, "action": "conflict", "reason": "source is the destination directory"}
     item = _plan_entry(skill, entry, canonical, tool, ledger)
     item.update(base)
-    if item.get("content_hash") != selected.get("content_hash"):
+    if _hash_of(source) != selected.get("content_hash"):
         return {**base, "action": "conflict", "reason": "shared source changed since resolution"}
+    # Adoption already allows sidecar metadata/dotfile differences. Keep such
+    # recorded copies aligned instead of immediately scheduling a replacement.
+    if tool.mode == "copy" and item["action"] == "update_copy" and _same_content(entry, selected["content_hash"], source):
+        item["action"] = "ok"
     if entry.is_symlink() and Path(os.path.realpath(entry)) != source:
         recorded = links.get(name, {}).get("source_path")
         raw = Path(os.readlink(entry))
@@ -464,7 +469,7 @@ def _execute_item(tool: FanoutTool, item: Dict[str, object], ledger: Dict[str, s
     source = Path(str(item.get("source_path", "")))
     done = {"name": item["name"], "action": action, "content_hash": item.get("content_hash")}
     if item.get("shared_group"):
-        if not (source / "SKILL.md").is_file() or _hash_of(source) != item.get("content_hash"):
+        if not (source / "SKILL.md").is_file() or _hash_of(source) != item.get("source_content_hash", item.get("content_hash")):
             raise FanoutError(f"shared source changed since planning: {source}")
         done.update(shared_group=item["shared_group"], source_ref=item.get("source_ref"))
     if action in {"link", "relink", "replace_dir_with_link"}:
