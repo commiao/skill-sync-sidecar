@@ -107,6 +107,32 @@ assert.ok(skillModuleSearchText(browse).includes('gstack'));assert.ok(skillModul
 
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard filtering JavaScript")
+    def test_reviewed_ownership_catalog_is_optional_validated_and_version_bound(self):
+        from skill_sync_sidecar.dashboard import _load_skill_ownership_catalog, _skill_inventory_model
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "skill-ownership.json"
+            self.assertEqual(_load_skill_ownership_catalog(path)["state"], "missing")
+            record = {"skill_id": "demo", "content_hash": "a" * 64, "ownership": "self", "source": "Owned repo", "basis": "tracked source"}
+            path.write_text(json.dumps({"version": 1, "entries": [record]}))
+            catalog = _load_skill_ownership_catalog(path)
+            self.assertEqual(catalog["state"], "loaded")
+            skills = [{"skill_id": "demo", "content_hash": "a" * 64}, {"skill_id": "other", "content_hash": "b" * 64}]
+            before = json.dumps(skills)
+            model = _skill_inventory_model([], central_skills=skills, blocked_items=[], ownership_catalog=catalog)
+            self.assertEqual(model["ownership_catalog"]["matched_items"], 1)
+            self.assertEqual(model["items"][0]["ownership_evidence"][0]["source"], "Owned repo")
+            self.assertEqual(json.dumps(skills), before)
+            skills[0]["content_hash"] = "c" * 64
+            model = _skill_inventory_model([], central_skills=skills, blocked_items=[], ownership_catalog=catalog)
+            self.assertEqual(model["ownership_catalog"]["matched_items"], 0)
+            for bad in ({}, {"version": 1, "entries": [{**record, "ownership": "guessed"}]},
+                        {"version": 1, "entries": [{**record, "content_hash": "bad"}]},
+                        {"version": 1, "entries": [None]}):
+                path.write_text(json.dumps(bad))
+                self.assertEqual(_load_skill_ownership_catalog(path)["state"], "invalid")
+            path.write_text("invalid json")
+            self.assertEqual(_load_skill_ownership_catalog(path)["entries"], [])
+
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
         names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
@@ -177,6 +203,25 @@ const external = {...items[3], central:{...items[3].central, ownership:'third-pa
 assert.deepEqual(filter([self,external], {ownership:'self'}), ['local']);
 assert.deepEqual(filter([self,external], {ownership:'third-party'}), ['mixed']);
 assert.equal(skillOwnership({...self, central:{ownership:'third-party'}},'local').id,'unknown');
+// Reviewed source evidence is version-bound and scoped to the maintenance tab.
+const audited = {skill_id:'audited', central:{state:'published',content_hash:'repo'}, installations:[
+ {device_id:'mac',tool_id:'codex',content_hash:'local'}, {device_id:'oc-vps',tool_id:'openclaw',content_hash:'other'}
+], ownership_evidence:[
+ {skill_id:'audited',content_hash:'repo',ownership:'self',source:'Owned repository',basis:'tracked source'},
+ {skill_id:'audited',content_hash:'local',ownership:'third-party',source:'Vendor',basis:'installation receipt',customized:true}
+]};
+const auditBefore = JSON.stringify(audited);
+assert.equal(skillOwnership(audited,'repository').id,'self');
+assert.equal(skillOwnership(audited,'local').id,'third-party');
+assert.equal(skillOwnership(audited,'local').customized,true);
+assert.equal(skillOwnership(audited,'other').id,'unknown');
+assert.equal(skillOwnership(audited,'all').id,'unknown');
+assert.equal(skillOwnership({...audited,ownership:'self'},'local').id,'self','explicit declarations win');
+assert.equal(skillOwnership({...audited,installations:[{device_id:'mac',tool_id:'codex',content_hash:'changed'}]},'local').id,'unknown','new versions need renewed evidence');
+assert.equal(skillOwnership({...audited,ownership_evidence:[{skill_id:'different',content_hash:'local',ownership:'self',source:'wrong'}]},'local').id,'unknown');
+assert.equal(JSON.stringify(audited),auditBefore);
+assert.deepEqual(filter([audited],{location:'local',ownership:'third-party'}),['audited']);
+
 assert.deepEqual(skillProjects(self,'local'), [{id:'/work/a',name:'a',path:'/work/a'}]);
 assert.deepEqual(filter([self,external],{project:'/work/a'}), ['local']);
 assert.deepEqual(filter([self,external],{project:'unknown'}), []);
