@@ -2084,9 +2084,14 @@ def cmd_fanout(args: argparse.Namespace) -> int:
                     print(f"  FAILED {failed['action']} {failed['name']}: {failed['error']}")
             if "protected_entries" in record:
                 print(f"canonical made read-only: {record['protected_entries']} entries")
+            for group_id, group in record.get("shared_groups", {}).items():
+                print(f"shared group {group_id}: {'aligned' if group['aligned'] else 'incomplete'}; client loading unverified")
+            if record.get("verification_error"):
+                print(f"verification failed: {record['verification_error']}")
             print(f"run record: {record['record_path']}")
         failed = sum(len(t.get("failed", [])) for t in record["tools"])
-        return 1 if failed else 0
+        incomplete = any(not group["aligned"] for group in record.get("shared_groups", {}).values())
+        return 1 if failed or incomplete or record.get("verification_error") else 0
     if args.json:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return 0
@@ -2107,6 +2112,10 @@ def cmd_fanout(args: argparse.Namespace) -> int:
                 extra = f"  ({item['reason']})" if item.get("reason") else ""
                 link = f"  -> {item['link_target']}" if item.get("link_target") else ""
                 print(f"  {item['action']:<22} {item['name']}{link}{extra}")
+                if item.get("shared_group") and item.get("source_path"):
+                    print(f"    shared group {item['shared_group']}: {item['source_path']}")
+    for group_id, group in plan.get("shared_groups", {}).items():
+        print(f"shared group {group_id}: {'aligned' if group['aligned'] else 'pending or blocked'}; client loading unverified")
     return 0
 
 

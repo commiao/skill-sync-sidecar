@@ -26,6 +26,7 @@ from .config import ConfigError, LEGACY_LOCAL_ROOT, _read_config, default_config
 from .model import SkillRecord
 from .protect import copy_tree_writable, move_path, protect_skill_dirs, remove_path
 from .scanner import scan_roots
+from .shared_mapping import configured_shared_groups, resolve_shared_groups, shared_verification
 
 HOME = Path.home()
 
@@ -256,19 +257,87 @@ def _removals(tool: FanoutTool, canonical: Path, wanted: Iterable[str], ledger: 
     return items
 
 
+def _load_link_ledger(tool_id: str, state_dir: Optional[Path] = None) -> dict:
+    path = (state_dir or sidecar_state_dir()) / "fanout" / f"{tool_id}.links.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"cannot read shared link ledger: {path}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
+        raise ConfigError(f"invalid shared link ledger: {path}")
+    entries = data["entries"]
+    if any(not isinstance(v, dict) or not isinstance(v.get("source_path"), str) for v in entries.values()):
+        raise ConfigError(f"invalid shared link ledger entries: {path}")
+    return entries
+
+
+def _shared_entries(canonical: Path, config_path: Optional[Path] = None) -> list:
+    groups = configured_shared_groups({t.tool_id for t in DEFAULT_TOOLS}, config_path)
+    return resolve_shared_groups(canonical, groups)
+
+
+def _plan_shared_entry(selected: dict, canonical: Path, tool: FanoutTool, ledger: dict, links: dict) -> dict:
+    name = selected["name"]
+    base = {k: selected[k] for k in ("name", "shared_group", "source_ref", "source_path", "source_error") if k in selected}
+    skill = selected.get("skill")
+    reason = selected.get("source_error")
+    if skill is not None:
+        if skill.scope != "global":
+            reason = "project_scope"
+        elif skill.risk_level == "error" or selected.get("package_error"):
+            reason = "risk_error"
+        elif any(issue.code == "invalid_targets" for issue in skill.issues):
+            reason = "invalid declared targets"
+        elif not selected["extend_targets"]:
+            declared = _declared_targets(skill)
+            if declared is not None and not (tool.aliases & set(declared)):
+                reason = "not_targeted; explicit extend_targets is required"
+        base.update(skill_id=skill.skill_id, risk_level=skill.risk_level)
+    if reason is not None:
+        return {**base, "action": "conflict", "reason": reason}
+    entry = tool.root.expanduser() / name
+    source = skill.path.resolve()
+    if not (source / "SKILL.md").is_file():
+        return {**base, "action": "conflict", "reason": "shared source disappeared"}
+    # A source cannot be a destination (directly or through aliases). Otherwise
+    # copying onto it or adopting it as a link could destroy the source itself.
+    if entry.resolve() == source and not entry.is_symlink():
+        return {**base, "action": "conflict", "reason": "source is the destination directory"}
+    item = _plan_entry(skill, entry, canonical, tool, ledger)
+    item.update(base)
+    if item.get("content_hash") != selected.get("content_hash"):
+        return {**base, "action": "conflict", "reason": "shared source changed since resolution"}
+    if entry.is_symlink() and Path(os.path.realpath(entry)) != source:
+        recorded = links.get(name, {}).get("source_path")
+        raw = Path(os.readlink(entry))
+        old = Path(os.path.abspath(raw if raw.is_absolute() else entry.parent / raw))
+        managed = recorded is not None and old == Path(recorded)
+        legacy = not entry.exists() and any(old == root.expanduser().absolute() / name for root in ADOPTABLE_ROOTS)
+        if managed or legacy:
+            item["action"] = "relink" if tool.mode == "link" else "replace_link_with_copy"
+            item.pop("reason", None)
+    return item
+
+
 def build_fanout_plan(
     canonical_root: Path,
     tools: Optional[Sequence[FanoutTool]] = None,
     tool_ids: Optional[Sequence[str]] = None,
     ledgers: Optional[Dict[str, Dict[str, str]]] = None,
+    link_ledgers: Optional[dict] = None,
+    shared_entries: Optional[list] = None,
+    config_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     canonical = canonical_root.expanduser()
-    tools = list(tools if tools is not None else configured_tools())
+    tools = list(tools if tools is not None else configured_tools(config_path))
     if tool_ids:
         unknown = set(tool_ids) - {t.tool_id for t in tools}
         if unknown:
             raise ConfigError(f"unknown or disabled fanout tool: {', '.join(sorted(unknown))}")
         tools = [t for t in tools if t.tool_id in set(tool_ids)]
+    shared_entries = shared_entries if shared_entries is not None else _shared_entries(canonical, config_path)
     skills = scan_roots([f"canonical={canonical}"]).skills
     result_tools = []
     for tool in tools:
@@ -285,8 +354,15 @@ def build_fanout_plan(
         ledger = (ledgers or {}).get(tool.tool_id)
         if ledger is None:
             ledger = load_ledger(tool.tool_id) if tool.mode == "copy" else {}
-        items, not_placed, wanted = [], {}, set()
+        selected = [item for item in shared_entries if tool.tool_id in item["tools"]]
+        shared_names = {item["name"] for item in selected}
+        links = (link_ledgers or {}).get(tool.tool_id)
+        if links is None:
+            links = _load_link_ledger(tool.tool_id) if selected else {}
+        items, not_placed, wanted = [], {}, set(shared_names)
         for skill in skills:
+            if skill.path.name in shared_names and skill.path.parent.resolve() == canonical.resolve():
+                continue
             entry = root / skill.path.name
             reason = _skill_decision(skill, canonical, tool, entry)
             if reason:
@@ -294,6 +370,7 @@ def build_fanout_plan(
                 continue
             wanted.add(entry.name)
             items.append(_plan_entry(skill, entry, canonical, tool, ledger))
+        items.extend(_plan_shared_entry(item, canonical, tool, ledger, links) for item in selected)
         items.extend(_removals(tool, canonical, wanted, ledger))
         summary: Dict[str, int] = {}
         for item in items:
@@ -305,7 +382,8 @@ def build_fanout_plan(
             items=items,
         )
         result_tools.append(report)
-    return {"canonical_root": str(canonical), "skills": len(skills), "dry_run": True, "tools": result_tools}
+    return {"canonical_root": str(canonical), "skills": len(skills), "dry_run": True, "tools": result_tools,
+            "shared_groups": shared_verification(result_tools, shared_entries)}
 
 
 # ---- 执行（PR B）----------------------------------------------------------------
@@ -385,6 +463,12 @@ def _execute_item(tool: FanoutTool, item: Dict[str, object], ledger: Dict[str, s
     entry = tool.root.expanduser() / str(item["name"])
     source = Path(str(item.get("source_path", "")))
     done = {"name": item["name"], "action": action, "content_hash": item.get("content_hash")}
+    if item.get("shared_group"):
+        if not (source / "SKILL.md").is_file() or _hash_of(source) != item.get("content_hash"):
+            raise FanoutError(f"shared source changed since planning: {source}")
+        done.update(shared_group=item["shared_group"], source_ref=item.get("source_ref"))
+    if action in {"link", "relink", "replace_dir_with_link"}:
+        done["installed_link_target"] = str(source)
     backup = backup_root / str(item["name"])
     if action == "link":
         if entry.exists() or entry.is_symlink():
@@ -480,12 +564,14 @@ def run_fanout(
     yes: bool = False,
     protect: bool = True,
     state_dir: Optional[Path] = None,
+    config_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """yes=False 等同 build_fanout_plan；yes=True 逐工具加锁执行并写运行记录。"""
     canonical = canonical_root.expanduser()
-    tools = list(tools if tools is not None else configured_tools())
+    tools = list(tools if tools is not None else configured_tools(config_path))
+    shared_entries = _shared_entries(canonical, config_path)
     if not yes:
-        return build_fanout_plan(canonical, tools=tools, tool_ids=tool_ids)
+        return build_fanout_plan(canonical, tools=tools, tool_ids=tool_ids, shared_entries=shared_entries, config_path=config_path)
     if tool_ids:
         unknown = set(tool_ids) - {t.tool_id for t in tools}
         if unknown:
@@ -505,13 +591,17 @@ def run_fanout(
         for tool in tools:
             with tool_lock(tool.tool_id, state_dir):
                 ledger = load_ledger(tool.tool_id, fanout_dir(state_dir) / f"{tool.tool_id}.json") if tool.mode == "copy" else {}
-                plan = build_fanout_plan(canonical, tools=[tool], ledgers={tool.tool_id: dict(ledger)})["tools"][0]
+                participates = any(tool.tool_id in item["tools"] for item in shared_entries)
+                links = _load_link_ledger(tool.tool_id, state_dir) if participates else {}
+                plan = build_fanout_plan(canonical, tools=[tool], ledgers={tool.tool_id: dict(ledger)},
+                                         link_ledgers={tool.tool_id: links}, shared_entries=shared_entries)["tools"][0]
                 report: Dict[str, object] = {"tool_id": tool.tool_id, "mode": tool.mode, "root": plan["root"]}
                 if plan.get("skipped"):
                     report["skipped"] = plan["skipped"]
                     record["tools"].append(report)
                     continue
                 report["ledger_before"] = dict(ledger)
+                report["link_ledger_before"] = dict(links)
                 report["executed"], report["failed"] = [], []
                 backup_root = fanout_dir(state_dir) / "backups" / run_id / tool.tool_id
                 for item in plan["items"]:
@@ -521,6 +611,17 @@ def run_fanout(
                         report["executed"].append(_execute_item(tool, item, ledger, run_id, backup_root))
                     except (OSError, FanoutError) as exc:
                         report["failed"].append({"name": item["name"], "action": item["action"], "error": str(exc)})
+                if any(i.get("shared_group") for i in plan["items"]):
+                    updated_links = dict(links)
+                    for item in plan["items"]:
+                        if not item.get("shared_group") or item["action"] in {"conflict", "foreign_link"}:
+                            continue
+                        entry = tool.root.expanduser() / item["name"]
+                        if tool.mode == "link" and entry.is_symlink() and os.readlink(entry) == item.get("source_path"):
+                            updated_links[item["name"]] = {"source_path": item["source_path"],
+                                                          "shared_group": item["shared_group"], "source_ref": item.get("source_ref")}
+                    _write_json(fanout_dir(state_dir) / f"{tool.tool_id}.links.json", {"entries": updated_links})
+                    report["link_ledger_after"] = updated_links
                 if tool.mode == "copy":
                     _save_ledger(tool.tool_id, ledger, state_dir)
                 if tool.mode == "link" and any(i.get("action") in {"ok", "link", "relink", "replace_dir_with_link"} for i in plan["items"]):
@@ -532,6 +633,16 @@ def run_fanout(
         if linked_any and protect:
             # 工具软链指向正本后，正本就得只读：就地改技能会当场失败，而不是被 daemon 推到中央
             record["protected_entries"] = protect_skill_dirs(canonical)
+        record["shared_groups"] = {}
+        if shared_entries:
+            try:
+                verification = build_fanout_plan(canonical, tools=tools, config_path=config_path,
+                                                 link_ledgers={t.tool_id: _load_link_ledger(t.tool_id, state_dir) for t in tools},
+                                                 ledgers={t.tool_id: load_ledger(t.tool_id, fanout_dir(state_dir) / f"{t.tool_id}.json") for t in tools})
+                record["shared_groups"] = verification["shared_groups"]
+            except Exception as exc:
+                record["shared_groups"] = shared_verification([], shared_entries)
+                record["verification_error"] = f"{exc.__class__.__name__}: {exc}"
         record["finished_at"] = datetime.now(timezone.utc).isoformat()
         record["pruned_backup_runs"] = _prune_backups(state_dir)
         record["record_path"] = str(record_path)
@@ -556,7 +667,11 @@ def rollback_fanout(record_path: Path, *, yes: bool = False, state_dir: Optional
                 action = done["action"]
                 outcome = {"tool_id": tool_id, "name": done["name"], "action": action}
                 if action in {"link", "relink", "replace_dir_with_link"}:
-                    still_ours = entry.is_symlink() and _within(Path(os.path.realpath(entry)), canonical.resolve())
+                    expected = done.get("installed_link_target")
+                    still_ours = entry.is_symlink() and (
+                        os.readlink(entry) == expected if expected is not None
+                        else _within(Path(os.path.realpath(entry)), canonical.resolve())
+                    )
                 elif action in {"copy", "update_copy", "replace_link_with_copy"}:
                     # 复制品被人改过就不删：那已经是别人的东西了
                     still_ours = entry.is_dir() and not entry.is_symlink() and _hash_of(entry) == done.get("content_hash")
@@ -577,6 +692,16 @@ def rollback_fanout(record_path: Path, *, yes: bool = False, state_dir: Optional
                         os.symlink(str(done["old_link_target"]), entry)
                 outcome["result"] = "restored" if yes else "would restore"
                 results.append(outcome)
+            if yes and "link_ledger_after" in tool_report:
+                links = _load_link_ledger(tool_id, state_dir)
+                for name, after in tool_report["link_ledger_after"].items():
+                    if links.get(name) == after:
+                        before = tool_report.get("link_ledger_before", {}).get(name)
+                        if before is None:
+                            links.pop(name, None)
+                        else:
+                            links[name] = before
+                _write_json(fanout_dir(state_dir) / f"{tool_id}.links.json", {"entries": links})
             if yes and tool_report.get("mode") == "copy" and "ledger_before" in tool_report:
                 _save_ledger(tool_id, dict(tool_report["ledger_before"]), state_dir)
     return {"record_path": str(record_path), "run_id": record.get("run_id"), "dry_run": not yes, "items": results}
@@ -606,6 +731,13 @@ def canonical_fingerprint(canonical_root: Path) -> str:
         for skill in scan_roots([f"canonical={canonical}"]).skills
     )
     return hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest()
+
+
+def fanout_fingerprint(canonical: Path) -> str:
+    entries = _shared_entries(canonical)
+    selected = [{k: v for k, v in item.items() if k != "skill"} for item in entries]
+    settings = _read_config(default_config_path()).get("fanout", {})
+    return hashlib.sha256(json.dumps([canonical_fingerprint(canonical), settings, selected], sort_keys=True).encode()).hexdigest()
 
 
 class FanoutScheduler:
@@ -646,7 +778,7 @@ class FanoutScheduler:
 
     def maybe_run(self) -> Dict[str, object]:
         try:
-            fingerprint = canonical_fingerprint(self.canonical)
+            fingerprint = fanout_fingerprint(self.canonical)
             reason = self._due(fingerprint)
             if reason is None:
                 return {"status": "skipped", "reason": "canonical unchanged"}
@@ -663,6 +795,8 @@ class FanoutScheduler:
             else:
                 record = self.runner(self.canonical, yes=True, protect=self.protect, state_dir=self.state_dir)
                 failed = sum(len(t.get("failed", [])) for t in record["tools"])
+                incomplete = any(not group["aligned"] for group in record.get("shared_groups", {}).values())
+                failed += int(incomplete or bool(record.get("verification_error")))
                 result = {
                     "status": "ran",
                     "reason": reason,

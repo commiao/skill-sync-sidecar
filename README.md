@@ -235,6 +235,11 @@ Content comparisons in fanout hash the whole tree, nested skills included; the s
 - Never touched: skills not in the canonical root, symlinks owned by other managers (e.g. `~/.agents/skills`), same-name skills whose content differs (reported as `conflict`), project-scope skills, skills with error-level risk.
 - Same-content directories and symlinks into `~/.skillshub` / `~/.cc-switch/skills` are adopted (for adoption, differences only in `manifest.json` or dotfiles such as `.gitignore` do not count) (`replace_dir_with_link`, `relink`); dangling links into the canonical root are removed.
 
+Explicit shared skill selections can also resolve user-installed and active
+plugin skills for several tools, without using one tool as the source library.
+See [Shared skill mappings](docs/shared-skill-mappings.md) for configuration,
+preview/apply, conflict rules, rollback and separate client-loading verification.
+
 ## Sync Boundary
 
 The sync unit is a skill package, not an entire application state. API keys, accounts, local provider settings, and tool-specific runtime caches are out of scope.
