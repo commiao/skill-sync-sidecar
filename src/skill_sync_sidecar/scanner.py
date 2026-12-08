@@ -155,7 +155,10 @@ def scan_skill(source: str, skill_dir: Path, skill_md: Path) -> SkillRecord:
     issues: List[SkillIssue] = []
     size_bytes = 0
     manifest = parse_skill_manifest(skill_dir / "manifest.json")
-    project_path = detect_project_path(skill_dir)
+    project = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
+    declared_path = manifest.get("project_path") or project.get("path")
+    project_path = Path(str(declared_path)).expanduser() if declared_path else detect_project_path(skill_dir)
+    management = {key: manifest[key] for key in ("ownership", "provenance", "project", "project_id", "project_name") if key in manifest}
     scope = manifest.get("scope") or ("project" if project_path else "global")
     exclude_patterns = list(manifest.get("exclude") or [])
 
@@ -220,6 +223,7 @@ def scan_skill(source: str, skill_dir: Path, skill_md: Path) -> SkillRecord:
         manifest_path=skill_dir / "manifest.json" if (skill_dir / "manifest.json").exists() else None,
         files=files,
         issues=issues,
+        management=management,
     )
 
 

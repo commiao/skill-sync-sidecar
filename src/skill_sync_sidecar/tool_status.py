@@ -162,6 +162,7 @@ def _tool_skill_items(scan_data: dict, *, observed_root: Optional[Path] = None) 
                 "name": skill.get("name"),
                 "description": skill.get("description"),
                 "scope": skill.get("scope"),
+                **{key: skill[key] for key in ("ownership", "provenance", "project", "project_id", "project_name") if key in skill},
                 "path": str(observed),
                 "source_path": skill.get("path"),
                 "is_symlink": observed.is_symlink() or bool(observed_root and observed_root.is_symlink()),

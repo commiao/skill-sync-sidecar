@@ -38,6 +38,7 @@ class SkillRecord:
     manifest_path: Optional[Path] = None
     files: List[SkillFile] = field(default_factory=list)
     issues: List[SkillIssue] = field(default_factory=list)
+    management: Dict[str, object] = field(default_factory=dict)
 
     @property
     def risk_level(self) -> str:
@@ -67,6 +68,7 @@ class SkillRecord:
             "risk_level": self.risk_level,
             "issues": [issue.__dict__ for issue in self.issues],
         }
+        data.update(self.management)
         if include_files:
             data["files"] = [file.__dict__ for file in self.files]
         return data

@@ -122,3 +122,17 @@ Example:
 - No embedded credentials
 - External side effect: scripts may call `lark-cli` with caller OAuth
 - Expected sidecar behavior: scan, validate, hash, package, and sync without global install by default
+
+## Explicit management metadata
+
+Skills can declare `ownership` (`self` or `third-party`), `provenance`, and
+`project` (`id`, `name`, `path`), plus the equivalent project_id/project_name
+fields. Scanning, snapshot indexes and device reports preserve these fields.
+An explicit project path takes priority over physical source-directory detection,
+so packaging a project Skill in a temporary directory does not lose its binding.
+
+Local installation of a project-scoped Skill is permitted in the canonical mixed
+package store or the declared project's Skill directories. Ordinary global tool
+roots are refused, including roots that reach outside the project through a
+symlink. Project-specific sync targets remain the appropriate deployment path.
+These metadata fields do not provide a sandbox or change a tool's access rights.
