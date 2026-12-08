@@ -412,11 +412,21 @@ Any other Compose change, including observer user, mounts or commands, is reject
 The list groups related package members into expandable module cards. This
 presentation is separate from Skill ownership: grouping does not infer or write
 self/third-party metadata. Recognized families include aliyun/alibabacloud,
-feishu/lark, gstack and claude-mem. An actual nested skills/<package>/<child>
+feishu/lark, gstack, claude-mem and Understand Anything (`understand` /
+`understand-*`, including the `understand-anything:` plugin namespace). The
+Understand Anything family appears as one collapsed code-understanding module;
+similarly named unrelated Skills such as `understanding` stay independent.
+An actual nested skills/<package>/<child>
 installation path can identify a package even when a child such as browse or
 autoplan has no package prefix. Explicit plugin:name IDs form a namespace
 module. Broad purpose labels such as plan, review and task do not establish
 common package ownership. Conflicting package-path evidence is left ungrouped.
+
+Skills whose version-matched reviewed ownership source is exactly `Cursor 内置`
+form a separate `Cursor 内置` module. Membership follows the existing source
+verification for the current maintenance tab. Names, installation in Cursor, or
+a `skills-cursor` directory alone do not establish built-in membership; stale,
+conflicting or missing provenance stays ungrouped.
 
 A module with multiple members in the current maintenance tab starts collapsed;
 independent Skills remain normal rows. Expanded children retain all existing

@@ -11799,13 +11799,16 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     // Modules describe a package/family, independently of authorship or purpose.
-    function skillModuleIdentity(item) {
+    function skillModuleIdentity(item, location = 'all') {
       const id = String(item.skill_id || '').toLowerCase();
       const family = (key, label, hint, mark) => ({key, label, hint, mark, search:`${key} ${label} ${hint}`});
+      const owner = skillOwnership(item, location);
+      if (owner.id === 'third-party' && owner.source === 'Cursor 内置') return family('cursor-builtin','Cursor 内置','Cursor 官方内置技能 · builtin','C');
       if (/^(?:aliyun|alibabacloud)(?:[-:]|$)/.test(id)) return family('aliyun','阿里云','aliyun · alibabacloud','A');
       if (/^(?:lark|feishu)(?:[-:]|$)/.test(id)) return family('lark','飞书 / Lark','feishu · lark','飞');
       if (/^gstack(?:[-:]|$)/.test(id)) return family('gstack','GStack 套件','gstack','G');
       if (/^claude-mem(?:[-:]|$)/.test(id)) return family('claude-mem','Claude Mem','claude-mem','M');
+      if (/^understand(?:[-:]|$)/.test(id)) return family('understand-anything','Understand Anything · 代码理解','understand · understand-anything','U');
       // A nested skills/<package>/<child> path is concrete package evidence.
       // Do not infer modules from broad topics such as task-, plan- or review-.
       const packages = new Set();
@@ -11827,20 +11830,20 @@ DASHBOARD_HTML = r"""<!doctype html>
       return namespace ? family(`namespace:${namespace[1]}`,namespace[1],`命名空间 · ${namespace[1]}`,namespace[1].slice(0,1).toUpperCase()) : null;
     }
 
-    function skillModuleSearchText(item) {
-      const module = skillModuleIdentity(item);
+    function skillModuleSearchText(item, location = 'all') {
+      const module = skillModuleIdentity(item, location);
       return module ? module.search : '';
     }
 
-    function skillModuleBuckets(items, universe) {
+    function skillModuleBuckets(items, universe, location = 'all') {
       const totals = new Map();
       (Array.isArray(universe) ? universe : items).forEach((item) => {
-        const module = skillModuleIdentity(item);
+        const module = skillModuleIdentity(item, location);
         if (module) totals.set(module.key,(totals.get(module.key) || 0)+1);
       });
       const buckets = [], seen = new Map();
       (Array.isArray(items) ? items : []).forEach((item) => {
-        const module = skillModuleIdentity(item);
+        const module = skillModuleIdentity(item, location);
         if (!module || (totals.get(module.key) || 0) < 2) {
           buckets.push({module:null,items:[item],total:1});
           return;
@@ -11922,7 +11925,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const location = selectValue('skill-inventory-location-filter');
       const all = (currentSkillInventoryModel || {}).items || items;
       const universe = all.filter((item) => location === 'all' || skillInventoryPresence(item)[location]);
-      const buckets = skillModuleBuckets(items,universe);
+      const buckets = skillModuleBuckets(items,universe,location);
       const modules = buckets.filter((bucket) => bucket.module).length;
       const controls = modules ? `<div class="skill-module-toolbar"><span>${modules} 个模块 · ${buckets.length-modules} 个独立 Skill</span><div><button type="button" onclick="setSkillModulesExpanded(true)">展开全部模块</button><button type="button" onclick="setSkillModulesExpanded(false)">收起全部模块</button></div></div>` : '';
       return controls + buckets.map((bucket) => bucket.module ? renderSkillModule(bucket) : renderSkillInventoryRow(bucket.items[0])).join('');
@@ -12986,7 +12989,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             item.skill_id,
             item.name,
             item.description,
-            skillModuleSearchText(item),
+            skillModuleSearchText(item, location),
             effectiveSkillScope(item),
             centralState,
             skillOwnership(item, location).label,
