@@ -17,6 +17,7 @@ writer_policy="${SKILL_SYNC_WRITER_POLICY:-push-pull}"
 args=(
   -m skill_sync_sidecar
   publish-peer-status
+  --managed-local-tools
   --webdav-config
   --peer-id "$peer_id"
   --peer-name "$device_name"

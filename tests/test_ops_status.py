@@ -175,7 +175,8 @@ async function fetch(url) {
         row_start = DASHBOARD_HTML.index("    function renderSkillInventoryRow(")
         row_end = DASHBOARD_HTML.index("    function skillInventoryToolSummary(", row_start)
         row = DASHBOARD_HTML[row_start:row_end]
-        self.assertLess(row.index('class="skill-inventory-detail"'), row.index('class="skill-tool-matrix"'))
+        self.assertNotIn('class="skill-tool-matrix"', row)
+        self.assertNotIn('class="skill-inventory-local-install-buttons"', row)
         self.assertIn("skillToolCoverage(item)", row)
         self.assertIn("skillLocationBadges(item)", row)
 
@@ -235,6 +236,10 @@ assert.equal(merged.installations[0].content_hash,'new-live-hash');
 assert.equal(merged.installations[0].ownership,'self');
 assert.equal(skillPublication(merged).kind,'changed');
 assert.equal(JSON.stringify(item),before);
+// Fresh local scans replace stale reported installations, including removed tools.
+localWorkspaceFromExecutor={tools:[{id:'codex',skill_items:[]}],tool_registry:{tools:[{id:'codex'},{id:'cursor'}]}};
+const stale={...item,installations:[{device_id:'mac',tool_id:'codex'},{device_id:'mac',tool_id:'cursor'},{device_id:'oc-vps',tool_id:'openclaw'}]};
+assert.deepEqual(inventoryWithLiveLocal({items:[stale]}).items[0].installed_tools,['openclaw']);
 """
         result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -255,6 +260,78 @@ assert.equal(JSON.stringify(item),before);
         self.assertEqual(installation["ownership"],"third-party")
         self.assertEqual(installation["project_name"],"Vendor")
         self.assertNotIn("ownership",peer)  # Read-only transformation.
+
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute compact tool actions")
+    def test_all_registered_tool_icons_and_direct_action_routes(self):
+        names = ["toolIconSvg", "currentDeviceTools", "skillToolActionPlan", "skillToolCoverage", "skillInstallationPairs", "inventoryDeviceKey", "inventoryToolKey", "skillToolIdsAtLocation", "skillInventoryPresence", "skillInventoryTools", "skillTargetsTool", "effectiveSkillScope", "clickSkillToolIcon", "runSkillToolAction"]
+        functions = []
+        start = DASHBOARD_HTML.index("    const TOOL_BRAND_PATHS =")
+        functions.append(DASHBOARD_HTML[start:DASHBOARD_HTML.index("    function toolIconSvg", start)])
+        for name in names:
+            start = re.search(r"    (?:async )?function " + name + r"\(", DASHBOARD_HTML).start()
+            rest = DASHBOARD_HTML[start:]
+            end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", rest[1:])
+            functions.append(rest[:end.start() + 1])
+        script = r"""
+const assert=require('node:assert/strict');
+const text=v=>v==null||v===''?'-':String(v),escapeHtml=v=>String(v).replaceAll('"','&quot;');
+const currentClientId=()=>'mac';let location='local';const selectValue=()=>location;
+const macPublishSourcePath=item=>item.local_path||'';
+const macInstalledToolIds=item=>new Set((item.installations||[]).filter(p=>p.device_id==='mac').map(p=>p.tool_id));
+let executorAvailable=true,executorAllowLocalWrites=true,activeToolIconAction=false;
+const writable=['codex','claude-code','cursor','qoder','doubao','workbuddy','deepseek-harness'];
+let localToolRegistry={tools:writable.map(id=>({id,name:id,registered:true,supports_install:true,primary_root:'/home/'+id}))};
+const localWorkspaceFromExecutor=null;global.window={lastDashboard:{}};
+const repo={skill_id:'repo',scope:'global',central:{state:'published',targets:writable},installations:[{device_id:'mac',tool_id:'codex',is_symlink:true,path:'/home/codex/repo'}]};
+const local={skill_id:'local',scope:'global',central:{state:'unpublished'},local_path:'/home/source/local',installations:[]};
+const project={...local,skill_id:'private',scope:'project'};
+let currentSkillInventoryModel={items:[repo,local,project]};
+const calls=[];let destination='';
+function showSkillToolDialog(item,toolId){calls.push(['inspect',item.skill_id,toolId]);}
+function selectDashboardTab(tab){destination=tab;}
+function closeToolActionDialog(){}
+function showToolActionToast(){}
+function setExecutorButtons(available){calls.push(['enabled',available,activeToolIconAction]);}
+async function installCentralSkillToTool(button){calls.push(['central',button.dataset]);}
+async function installLocalSkillToTool(button){calls.push(['local',button.dataset]);}
+async function uninstallMacToolSkill(button){calls.push(['remove',button.dataset]);}
+const button=(skillId,toolId)=>({dataset:{skillId,toolId}});
+(async()=>{
+ const html=skillToolCoverage(repo);
+ for(const id of writable)assert.ok(html.includes('data-tool-id="'+id+'"'),id+' must be visible');
+ assert.equal((html.match(/data-tool-id=/g)||[]).length,7);
+ assert.ok(!html.includes('skill-tool-extra'));
+ assert.ok(html.includes('已链接'));
+ assert.notEqual(toolIconSvg('cursor'),toolIconSvg('codex'));
+ await clickSkillToolIcon(button('repo','cursor'));
+ assert.equal(calls[0][0],'central');assert.equal(calls[0][1].toolId,'cursor');
+ assert.deepEqual(calls.at(-1),['enabled',true,false]); // Icons unlock after the operation.
+ calls.length=0;
+ await clickSkillToolIcon(button('local','qoder'));
+ assert.equal(calls[0][0],'local');assert.equal(calls[0][1].sourcePath,'/home/source/local');
+ calls.length=0;
+ await clickSkillToolIcon(button('repo','codex'));
+ assert.deepEqual(calls,[['inspect','repo','codex']]); // Installed icon never silently removes a Skill.
+ calls.length=0;
+ await runSkillToolAction('repo','codex','remove');
+ assert.equal(calls[0][0],'remove');
+ calls.length=0;
+ await clickSkillToolIcon(button('private','cursor'));
+ assert.deepEqual(calls,[['inspect','private','cursor']]);
+ localToolRegistry.tools.find(t=>t.id==='doubao').registered=false;
+ assert.ok(!skillToolCoverage(repo).includes('data-tool-id="doubao"'));
+ calls.length=0;
+ await clickSkillToolIcon(button('repo','doubao'));assert.equal(destination,'tool-setup');assert.equal(calls.length,0);
+ location='other';calls.length=0;await clickSkillToolIcon(button('repo','cursor'));assert.equal(calls.length,0);
+ assert.ok(!skillToolCoverage({...repo,installations:[{device_id:'oc-vps',tool_id:'openclaw'}]}).includes('<button'));
+ location='local';executorAllowLocalWrites=false;calls.length=0;
+ await runSkillToolAction('repo','cursor','install');assert.equal(calls.length,0);
+ executorAllowLocalWrites=true;await runSkillToolAction('repo','cursor','unknown');assert.equal(calls.length,0);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+        result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
 
     def test_operator_executor_reports_local_device_identity(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -1425,8 +1502,8 @@ assert.equal(JSON.stringify(item),before);
             self.assertIn("保存共享库失败", DASHBOARD_HTML)
             self.assertIn("recent-installed", DASHBOARD_HTML)
             self.assertIn("recent-removed", DASHBOARD_HTML)
-            self.assertIn("刚安装", DASHBOARD_HTML)
-            self.assertIn("刚移除", DASHBOARD_HTML)
+            self.assertIn("tool-icon-state", DASHBOARD_HTML)
+            self.assertIn("点击查看安装或更新", DASHBOARD_HTML)
             self.assertIn("id=\"skill-inventory-workbench\"", DASHBOARD_HTML)
             self.assertIn("本机工作区快捷操作", DASHBOARD_HTML)
             self.assertIn("id=\"skill-inventory-tool-overview\"", DASHBOARD_HTML)
@@ -1516,24 +1593,21 @@ assert.equal(JSON.stringify(item),before);
             self.assertIn("skill-inventory-primary-action", DASHBOARD_HTML)
             self.assertIn("skillInventoryNextActionText", DASHBOARD_HTML)
             self.assertIn("<strong>下一步</strong>", DASHBOARD_HTML)
-            self.assertIn("勾选下面的本机工具；安装前会要求确认。", DASHBOARD_HTML)
+            self.assertIn("点击工具图标安装；检查通过后再确认。", DASHBOARD_HTML)
             self.assertIn("点保存到共享库；会先检查，再要求 PUBLISH。", DASHBOARD_HTML)
-            self.assertIn("保持勾选即可使用；取消勾选会先检查并要求 REMOVE。", DASHBOARD_HTML)
+            self.assertIn("点击已安装图标查看路径、更新或移除。", DASHBOARD_HTML)
             self.assertIn("先查看待审详情；不会自动写入或删除。", DASHBOARD_HTML)
             self.assertIn("skill-inventory-detail", DASHBOARD_HTML)
-            self.assertIn("每个工具的 Skill 映射状态", DASHBOARD_HTML)
+            self.assertIn("tool-icon-grid", DASHBOARD_HTML)
             self.assertIn("skill-tool-matrix", DASHBOARD_HTML)
-            self.assertIn("工具映射（点击切换）", DASHBOARD_HTML)
-            self.assertIn("已映射", DASHBOARD_HTML)
-            self.assertIn("未映射", DASHBOARD_HTML)
+            self.assertIn("clickSkillToolIcon", DASHBOARD_HTML)
+            self.assertIn("已链接", DASHBOARD_HTML)
+            self.assertIn("未安装", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-select {\n      grid-column: 1;\n      grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-main { grid-column: 3; grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-detail { grid-column: 6; grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-detail { grid-column: 1 / -1; grid-row: 4;", DASHBOARD_HTML)
-            self.assertLess(
-                DASHBOARD_HTML.index('<details class="skill-inventory-detail"'),
-                DASHBOARD_HTML.index('aria-label="每个工具的 Skill 映射状态"'),
-            )
+            self.assertIn('id="tool-action-dialog"', DASHBOARD_HTML)
             self.assertIn("查看路径和状态", DASHBOARD_HTML)
             self.assertIn("skillInventoryInstallationRows", DASHBOARD_HTML)
             self.assertIn("skill-installation-row", DASHBOARD_HTML)
@@ -1554,8 +1628,8 @@ assert.equal(JSON.stringify(item),before);
             self.assertIn("review-item.focused", DASHBOARD_HTML)
             self.assertIn("skill-tool-toggle", DASHBOARD_HTML)
             self.assertIn("toggleMacToolSkill", DASHBOARD_HTML)
-            self.assertIn("data-toggle-allowed", DASHBOARD_HTML)
-            self.assertIn("取消勾选会先检查并确认移除", DASHBOARD_HTML)
+            self.assertIn("data-requires-write", DASHBOARD_HTML)
+            self.assertIn("移除此 Skill", DASHBOARD_HTML)
             self.assertIn("installCentralSkillToCodex", DASHBOARD_HTML)
             self.assertIn("installCentralSkillToTool", DASHBOARD_HTML)
             self.assertIn("/api/mac-tool-install-from-central-dry-run", DASHBOARD_HTML)
@@ -1566,7 +1640,7 @@ assert.equal(JSON.stringify(item),before);
             self.assertIn("/api/central-deprecate", DASHBOARD_HTML)
             self.assertIn("/api/central-reactivate-dry-run", DASHBOARD_HTML)
             self.assertIn("/api/central-reactivate", DASHBOARD_HTML)
-            self.assertIn("勾选后安装到 ${tool.label}", DASHBOARD_HTML)
+            self.assertIn("tool-action-dialog-actions", DASHBOARD_HTML)
             self.assertIn("把已勾选的 ${skillIds.length} 个共享库 skill 安装到 ${clientName} 的 ${toolLabel}", DASHBOARD_HTML)
             self.assertIn("把已勾选的 ${skillIds.length} 个 skill 从 ${clientName} 的 ${toolLabel} 可发现目录移走", DASHBOARD_HTML)
             self.assertIn("不会删除共享库内容", DASHBOARD_HTML)

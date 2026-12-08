@@ -1655,6 +1655,8 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "path": skill.get("path"),
                         "content_hash": skill.get("content_hash"),
                         "risk_level": skill.get("risk_level"),
+                        "is_symlink": skill.get("is_symlink", False),
+                        "source_path": skill.get("source_path"),
                         **_skill_management_metadata(skill),
                     }
                 )
@@ -6506,6 +6508,65 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-inventory-meta .skill-project-badge { color:#795ba2; border-color:#e2d9ef; background:#f9f6ff; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .skill-inventory-detail-body [hidden] { display:none !important; }
     @media(max-width:700px) { .skill-location-tabs { gap:0; } .skill-location-tabs button { flex:1; justify-content:center; padding:11px 6px; gap:7px; font-size:13px; } .skill-project-note { display:block; margin-top:7px; } }
+
+    /* Compact, complete tool strip: every registered tool gets its own action. */
+    .skill-inventory-row { grid-template-columns:18px 40px minmax(0,1fr) 142px minmax(240px,360px) 46px; }
+    .tool-icon-grid { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+    .tool-icon-button { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:0 0 33px; width:33px; height:33px; padding:5px; border:1px solid #e3e8ef; border-radius:8px; background:#f8fafc; }
+    .tool-icon-button svg { display:block; width:23px; height:23px; fill:currentColor; flex-shrink:0; }
+    .tool-icon-button.installed { border-color:#a9dcc9; background:#effbf6; }
+    .tool-icon-button.declared { border-color:#d5e3f7; background:#f3f7ff; }
+    button.tool-icon-button:hover:not(:disabled),button.tool-icon-button:focus-visible { border-color:#4e8fdf; background:#eaf3ff; box-shadow:0 0 0 2px #cfe4ff; outline:none; }
+    .tool-icon-button:disabled { opacity:.48; cursor:not-allowed; }
+    .tool-icon-button.unreported svg { opacity:.6; }
+    .tool-icon-state { position:absolute; right:-2px; bottom:-3px; width:12px; height:12px; border-radius:50%; font-size:9px; line-height:12px; text-align:center; background:#94a3b8; color:white; border:1px solid white; padding:0 !important; }
+    .tool-icon-button.installed .tool-icon-state { background:#16a375; }
+    .tool-icon-button .tool-icon-state:empty { display:none; }
+    .skill-tool-coverage > small b { margin-left:5px; color:#66788e; font-size:10px; font-weight:500; }
+    .tool-empty-action { font-size:11px; color:#3978d7; padding:5px 8px; }
+    .skill-inventory-detail-body { grid-template-columns:minmax(0,1fr); align-items:start; }
+    .skill-inventory-local-install-buttons { align-items:flex-start; }
+    .skill-inventory-local-install-buttons button { min-height:32px; height:auto; }
+    .tool-setup-panel { padding:24px; }
+    .tool-setup-header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; }
+    .tool-setup-header h2 { margin:4px 0; font-size:25px; }
+    .tool-setup-header p,.tool-setup-intro { color:#7a8799; font-size:13px; }
+    .tool-setup-intro { margin:16px 0 22px; }
+    #tool-setup-grid h3 { display:flex; gap:9px; margin:22px 0 12px; font-size:15px; }
+    #tool-setup-grid h3 span { color:#8b96a5; font-size:12px; font-weight:500; }
+    .tool-setup-card-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .tool-setup-card { display:flex; align-items:center; gap:12px; min-width:0; padding:17px; border:1px solid #e2e8f0; border-radius:11px; background:#fff; }
+    .tool-setup-logo { display:grid; place-items:center; flex:0 0 40px; width:40px; height:40px; border-radius:10px; background:#f5f8fc; }
+    .tool-setup-logo svg { width:28px; height:28px; fill:currentColor; }
+    .tool-setup-copy { min-width:0; flex:1; }
+    .tool-setup-copy strong { display:block; font-size:14px; }
+    .tool-setup-copy > span { display:block; margin:4px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#7e8a9b; font-size:11px; }
+    .tool-setup-copy small { color:#94a0af; font-size:10px; }
+    .tool-setup-actions { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+    .tool-setup-actions button { font-size:12px; min-height:31px; white-space:nowrap; }
+    .tool-setup-actions .secondary { border:0; background:#f6f8fb; color:#7f8c9f; }
+    .tool-setup-feedback { margin:12px 0; padding:10px 13px; background:#eff6ff; border-radius:8px; color:#426fa4; }
+    .tool-setup-feedback.error { background:#fff2f2; color:#b25050; }
+    .tool-setup-feedback.success { background:#effbf6; color:#268568; }
+    .tool-action-dialog { width:min(520px,calc(100vw - 32px)); border:1px solid #dce5f1; border-radius:14px; padding:20px; color:#26334a; box-shadow:0 20px 75px #182a4c33; }
+    .tool-action-dialog::backdrop { background:#25344b55; }
+    .tool-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .tool-dialog-header h3 { margin:0; font-size:17px; overflow-wrap:anywhere; }
+    .tool-dialog-header button { border:0; color:#8a96a8; font-size:20px; padding:2px 8px; }
+    #tool-action-dialog-body p { color:#7d899c; font-size:13px; }
+    .tool-installed-path { margin:8px 0; padding:10px; background:#f6f8fb; border-radius:7px; font-size:12px; overflow-wrap:anywhere; }
+    .tool-installed-path small { display:block; margin-top:6px; color:#8b96a5; }
+    #tool-action-dialog-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:18px; }
+    #tool-action-dialog-actions button { font-size:12px; }
+    .tool-action-toast { position:fixed; z-index:1100; right:24px; bottom:24px; width:min(390px,calc(100vw - 32px)); padding:15px 35px 12px 16px; border:1px solid #d5e2f3; border-radius:11px; background:#fff; box-shadow:0 12px 40px #17355724; color:#445770; }
+    .tool-action-toast[hidden] { display:none !important; }
+    .tool-action-toast > button { position:absolute; right:6px; top:6px; border:0; background:transparent; color:#8c98a8; padding:3px 7px; }
+    .tool-action-toast strong { font-size:13px; }
+    .tool-action-toast p { margin:5px 0 0; font-size:12px; line-height:1.5; }
+    .tool-action-toast.green { border-left:3px solid #24a57d; }
+    .tool-action-toast.red { border-left:3px solid #db6262; }
+    @media(max-width:1250px) { .skill-inventory-row { grid-template-columns:18px 36px minmax(160px,1fr) 135px auto; } .skill-tool-coverage { grid-column:3/5;grid-row:2; } .tool-setup-card-list { grid-template-columns:1fr; } }
+    @media(max-width:700px) { .skill-inventory-row { grid-template-columns:18px 32px minmax(0,1fr) auto; } .skill-tool-coverage { grid-column:3/5;grid-row:3; } .tool-icon-grid { gap:7px; } .tool-icon-button { width:31px;height:31px;flex-basis:31px; } .tool-setup-panel { padding:16px; } .tool-setup-card { padding:12px;gap:9px; } .tool-setup-actions button { font-size:11px;padding:6px 8px; } .tool-action-toast { right:16px;bottom:16px; } }
   </style>
 </head>
 <body>
@@ -6528,6 +6589,9 @@ DASHBOARD_HTML = r"""<!doctype html>
         </button>
         <button type="button" class="dashboard-sidebar-link" data-dashboard-tab="workbench" onclick="selectDashboardTab('workbench')">
           <span class="sidebar-nav-icon" aria-hidden="true">⌘</span><span>本机工具</span><strong id="sidebar-tools-count" class="sidebar-count">-</strong>
+        </button>
+        <button type="button" class="dashboard-sidebar-link" data-dashboard-tab="tool-setup" onclick="selectDashboardTab('tool-setup')">
+          <span class="sidebar-nav-icon" aria-hidden="true">⊕</span><span>初始化 / 引入工具</span>
         </button>
         <button type="button" class="dashboard-sidebar-link" data-dashboard-tab="manual-import" onclick="selectDashboardTab('manual-import')">
           <span class="sidebar-nav-icon" aria-hidden="true">＋</span><span>导入 Skill</span>
@@ -6625,6 +6689,14 @@ DASHBOARD_HTML = r"""<!doctype html>
     </section>
     <section id="simple-action-panel" class="simple-action-panel panel" aria-label="现在建议"></section>
     <section id="conflict-resolution-panel" class="conflict-resolution" hidden aria-label="版本差异处理向导"></section>
+    <section id="tool-setup-panel" class="tool-setup-panel panel tab-hidden" aria-labelledby="tool-setup-title">
+      <div class="tool-setup-header"><div><span id="tool-setup-device" class="eyebrow">当前设备</span><h2 id="tool-setup-title">初始化 / 引入工具</h2><p id="tool-setup-count">等待读取本机工具</p></div><button type="button" onclick="refreshLocalToolRegistry()">刷新工具</button></div>
+      <p class="tool-setup-intro">引入工具后，可点击 Skill 行内的工具图标安装。移出列表会保留已有目录与安装。</p>
+      <div id="tool-setup-feedback" class="tool-setup-feedback" role="status" hidden></div>
+      <div id="tool-setup-grid"></div>
+    </section>
+    <dialog id="tool-action-dialog" class="tool-action-dialog" aria-labelledby="tool-action-dialog-title"><div class="tool-dialog-header"><h3 id="tool-action-dialog-title"></h3><button type="button" onclick="closeToolActionDialog()" aria-label="关闭工具安装详情">×</button></div><div id="tool-action-dialog-body"></div><div id="tool-action-dialog-actions"></div></dialog>
+    <div id="tool-action-toast" class="tool-action-toast" role="status" hidden><button type="button" onclick="this.parentElement.hidden=true" aria-label="关闭操作提示">×</button><strong id="tool-action-toast-title"></strong><p id="tool-action-toast-detail"></p></div>
     <details class="support-drawer tab-mode" open>
       <summary>
         <span class="support-drawer-title">
@@ -7172,6 +7244,10 @@ DASHBOARD_HTML = r"""<!doctype html>
     let lastPublishReceipt = null;
     let executorBusy = false;
     let localWorkspaceFromExecutor = null;
+    let localToolRegistry = null;
+    let toolRegistryBusy = false;
+    let toolRegistryFeedback = {kind:'',message:''};
+    let activeToolIconAction = false;
     let lastLocalSkillAnalysis = null;
     let currentSkillInventoryModel = null;
     let currentSkillManagementTab = "repository";
@@ -8370,8 +8446,11 @@ DASHBOARD_HTML = r"""<!doctype html>
       const support = document.querySelector(".support-drawer");
       if (support) {
         support.open = true;
-        support.hidden = currentDashboardTab === "next" || currentDashboardTab === "workbench";
+        support.hidden = ["next", "workbench", "tool-setup"].includes(currentDashboardTab);
       }
+      const setup = $("tool-setup-panel");
+      if (setup) setup.classList.toggle("tab-hidden", currentDashboardTab !== "tool-setup");
+      if (currentDashboardTab === "tool-setup") { renderToolSetup(); refreshLocalToolRegistry(); }
       const workbench = $("simple-workbench-panel");
       if (workbench) workbench.classList.toggle("tab-hidden", currentDashboardTab !== "workbench");
       const simple = $("simple-action-panel");
@@ -8430,7 +8509,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const pending = items.filter((item) => Number(item.pending || 0) > 0).length;
       const publishable = items.filter((item) => unpublishedTriageKind(item) === "publishable").length;
       const project = items.filter((item) => effectiveSkillScope(item) === "project").length;
-      const tools = skillInventoryLocalInstallTools().length;
+      const tools = currentDeviceTools().length;
       const blocked = Number((dashboard || {}).blocked || 0);
       const health = (dashboard || {}).health || "unknown";
       const setValue = (id, value) => {
@@ -9183,6 +9262,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function setReviewFeedback(kind, title, detail) {
+      if (activeToolIconAction) showToolActionToast(kind, title, detail);
       if (shouldRememberOperationFeedback(kind, title)) {
         lastOperationFeedback = { kind, title, detail, at: Date.now() };
       }
@@ -9542,6 +9622,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function setExecutorButtons(available) {
+      document.querySelectorAll('.tool-icon-button[data-requires-write="true"], #tool-action-dialog-actions button[data-action]').forEach((button) => { button.disabled = !available || !executorAllowLocalWrites || activeToolIconAction; });
       if (currentReviewQueueItems.length > 0) {
         renderReviewRecommendation(currentReviewQueueItems);
       }
@@ -12377,26 +12458,243 @@ DASHBOARD_HTML = r"""<!doctype html>
         + `<details class="skill-more-tools"${extra.some((tool) => tool.id === filters.tool) ? " open" : ""}><summary>更多工具</summary><div>${extra.map(toolButton).join("")}</div></details>`;
     }
 
-    function skillToolCoverage(item) {
-      const location = selectValue("skill-inventory-location-filter");
-      const tools = skillToolIdsAtLocation(item, location);
+    // Claude, Cursor and DeepSeek paths: Simple Icons 16.40.0, CC0-1.0.
+    // Remaining compact adapter glyphs are local UI symbols, not vendor-supplied logos.
+    const TOOL_BRAND_PATHS = {"claude-code":{"path":"m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z","hex":"D97757"},"cursor":{"path":"M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23","hex":"000000"},"deepseek-harness":{"path":"M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45","hex":"5786FE"}};
+    function toolIconSvg(id) {
+      const brand = TOOL_BRAND_PATHS[id];
+      const symbols = {
+        codex: '<rect x="2" y="3" width="20" height="18" rx="5" fill="currentColor"/><path d="m7 8 4 4-4 4m6 0h4" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+        qoder: '<path d="M18.5 16.5A8 8 0 1 1 20 12v8l-7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+        doubao: '<path d="M3 11a9 8 0 0 1 18 0 9 8 0 0 1-12 7l-5 3 1-6Z" fill="currentColor"/><circle cx="9" cy="11" r="1.1" fill="white"/><circle cx="15" cy="11" r="1.1" fill="white"/>',
+        workbuddy: '<path d="m2 6 4 13 6-8 6 8 4-13" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>',
+        'cc-switch': '<path d="M3 7h16l-4-4M21 17H5l4 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>',
+        skillshub: '<path d="M2 6h8l2 3h10v12H2Z" fill="currentColor"/><path d="M7 12h3v3H7zm7 0h3v3h-3zm-7 5h3v2H7zm7 0h3v2h-3z" fill="white"/>',
+        openclaw: '<path d="M6 3 3 5l1 5 4 2-1 7 5 3 5-3-1-7 4-2 1-5-3-2-2 5-3 2h-2L8 8Z" fill="currentColor"/>',
+      };
+      const color = brand ? '#' + brand.hex : ({codex:'#18212e',qoder:'#7357f4',doubao:'#3479dc',workbuddy:'#159b86','cc-switch':'#4382ce',skillshub:'#8b65bb',openclaw:'#dc5860'}[id] || '#64748b');
+      const body = brand ? `<path d="${brand.path}"/>` : (symbols[id] || '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>');
+      return `<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" focusable="false" style="color:${color}">${body}</svg>`;
+    }
+
+    function currentDeviceTools() {
       const catalog = skillInventoryTools();
-      const primary = ["claude-code", "codex", "cursor", "openclaw"];
-      const marks = { "claude-code": "Cl", codex: "Cx", cursor: "Cu", openclaw: "Oc" };
-      const chips = primary.map((id) => {
-        const tool = catalog.find((entry) => entry.id === id);
-        const present = tools.has(id);
-        const installed = location !== "repository" && skillInstallationPairs(item).some((pair) => {
-          const local = inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId());
-          return inventoryToolKey(pair.tool_id) === id && (location === "all" || (location === "local" ? local : !local));
+      if (localToolRegistry && Array.isArray(localToolRegistry.tools)) {
+        return localToolRegistry.tools.filter((tool) => tool.registered).map((entry) => ({
+          ...(catalog.find((tool) => tool.id === entry.id) || {id:entry.id,label:entry.name,aliases:[entry.id]}),
+          label: entry.name, localInstall: Boolean(entry.supports_install), primaryRoot: entry.primary_root,
+        }));
+      }
+      const workspace = localWorkspaceFromExecutor || ((window.lastDashboard || {}).local_workspace || {});
+      const observed = Array.isArray(workspace.tools) ? workspace.tools : [];
+      const ids = new Set(observed.filter((tool) => tool.managed === true || tool.installed || tool.state === 'detected').map((tool) => tool.id));
+      return catalog.filter((tool) => ids.has(tool.id)).map((tool) => ({...tool,localInstall:tool.localInstall && !['cc-switch','skillshub'].includes(tool.id)}));
+    }
+
+    function showToolActionToast(kind, title, detail) {
+      const toast = $('tool-action-toast');
+      if (!toast) return;
+      toast.hidden = false;
+      toast.className = `tool-action-toast ${kind || ''}`;
+      $('tool-action-toast-title').textContent = title;
+      $('tool-action-toast-detail').textContent = detail || '';
+    }
+
+    function renderToolSetup() {
+      const target = $('tool-setup-grid');
+      if (!target) return;
+      const tools = localToolRegistry && Array.isArray(localToolRegistry.tools) ? localToolRegistry.tools : [];
+      $('tool-setup-device').textContent = currentClientName();
+      $('tool-setup-count').textContent = tools.length ? `${tools.filter((tool) => tool.registered).length} 个已引入 · ${tools.length} 个适配器` : '等待读取本机工具';
+      const ready = executorAvailable && executorAllowLocalWrites && !toolRegistryBusy;
+      const cards = (entries) => entries.map((tool) => {
+        const canInitialize = tool.supports_install || tool.detected;
+        const initialize = tool.registered && !tool.primary_exists && tool.supports_install;
+        return `<article class="tool-setup-card" data-tool-id="${escapeHtml(tool.id)}">
+          <div class="tool-setup-logo">${toolIconSvg(tool.id)}</div>
+          <div class="tool-setup-copy"><strong>${escapeHtml(tool.name)}</strong><span title="${escapeHtml(tool.primary_root)}">${escapeHtml(tool.primary_root)}</span><small>${tool.supports_install ? (tool.primary_exists ? '技能目录可用' : '可初始化技能目录') : '历史工具 · 仅查看已有安装'}</small></div>
+          <div class="tool-setup-actions">${initialize ? `<button type="button" data-tool-id="${escapeHtml(tool.id)}" data-register="true" onclick="changeLocalToolRegistration(this)" ${ready ? '' : 'disabled'}>初始化目录</button>` : ''}<button type="button" class="${tool.registered ? 'secondary' : 'primary'}" data-tool-id="${escapeHtml(tool.id)}" data-register="${!tool.registered}" onclick="changeLocalToolRegistration(this)" ${ready && (tool.registered || canInitialize) ? '' : 'disabled'}>${tool.registered ? '移出列表' : (tool.primary_exists ? '引入工具' : '初始化并引入')}</button></div>
+        </article>`;
+      }).join('');
+      const registered = tools.filter((tool) => tool.registered);
+      const available = tools.filter((tool) => !tool.registered);
+      target.innerHTML = tools.length ? `<h3>当前设备工具 <span>${registered.length}</span></h3><div class="tool-setup-card-list">${cards(registered) || '<div class="empty">尚未引入工具，从下方选择即可。</div>'}</div><h3>可引入的工具 <span>${available.length}</span></h3><div class="tool-setup-card-list">${cards(available) || '<div class="empty">支持的工具已全部引入。</div>'}</div>` : '<div class="empty">连接本机助手后可读取并引入工具。</div>';
+      const status = $('tool-setup-feedback');
+      status.textContent = toolRegistryFeedback.message;
+      status.className = 'tool-setup-feedback ' + toolRegistryFeedback.kind;
+      status.hidden = !toolRegistryFeedback.message;
+    }
+
+    async function refreshLocalToolRegistry() {
+      if (toolRegistryBusy) return;
+      toolRegistryBusy = true;
+      renderToolSetup();
+      try {
+        const response = await fetch(`${EXECUTOR_URL}/api/local-tools`, {cache:'no-store'});
+        const payload = await response.json();
+        if (!response.ok || !payload.ok || !Array.isArray(payload.tools) || !payload.revision) throw new Error(response.status === 404 ? '本机助手需更新后才能管理工具。' : (payload.error || '暂时无法读取本机工具。'));
+        localToolRegistry = payload;
+        executorAvailable = true;
+        executorAllowLocalWrites = Boolean(payload.allow_local_writes);
+        executorDeviceId = payload.device_id || executorDeviceId;
+        executorDeviceName = payload.device_name || executorDeviceName;
+        toolRegistryFeedback = {kind:'',message:payload.allow_local_writes ? '' : '本机助手处于只读模式，暂不能引入或移出工具。'};
+        renderSkillInventoryFiltered();
+      } catch (error) {
+        toolRegistryFeedback = {kind:'error',message:error.message};
+      } finally {
+        toolRegistryBusy = false;
+        renderToolSetup();
+      }
+    }
+
+    async function changeLocalToolRegistration(button) {
+      if (toolRegistryBusy || !localToolRegistry || !executorAvailable || !executorAllowLocalWrites) return;
+      const tool = localToolRegistry.tools.find((entry) => entry.id === button.dataset.toolId);
+      if (!tool) return;
+      const register = button.dataset.register === 'true';
+      toolRegistryBusy = true;
+      toolRegistryFeedback = {kind:'',message:register ? `正在引入 ${tool.name}…` : `正在将 ${tool.name} 移出列表…`};
+      renderToolSetup();
+      let saved = false;
+      try {
+        const response = await fetch(`${EXECUTOR_URL}/api/local-tools/${register ? 'register' : 'remove'}`, {
+          method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+          body:JSON.stringify({tool_id:tool.id,initialize:register && !tool.primary_exists,expected_revision:localToolRegistry.revision,confirm:register ? 'REGISTER_TOOL' : 'REMOVE_TOOL'}),
         });
-        const status = installed ? "有安装记录" : (present ? "仓库已声明适用" : "未上报");
-        return `<span class="skill-tool-presence ${installed ? "installed" : (present ? "declared" : "unreported")}" title="${escapeHtml(tool.label)} · ${status}"><i aria-hidden="true">${marks[id]}</i><span>${escapeHtml(tool.label)}</span><span class="sr-only">${status}</span></span>`;
-      }).join("");
-      const extra = [...tools].filter((id) => !primary.includes(id));
-      const more = extra.length ? `<span class="skill-tool-extra" title="${escapeHtml(extra.map((id) => toolLabel(id)).join("、"))}">+${extra.length}</span>` : "";
-      const title = location === "repository" ? "仓库适用工具" : (location === "local" ? "当前设备工具" : (location === "other" ? "其他设备工具" : "工具覆盖"));
-      return `<div class="skill-tool-coverage" aria-label="${title}"><small>${title}</small><div>${chips}${more}</div></div>`;
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) {
+          if (response.status === 409) {
+            const current = await fetch(`${EXECUTOR_URL}/api/local-tools`,{cache:'no-store'});
+            const latest = await current.json();
+            if (current.ok && latest.ok && Array.isArray(latest.tools)) localToolRegistry = latest;
+          }
+          throw new Error(payload.error || '工具配置未保存。');
+        }
+        localToolRegistry = payload;
+        saved = true;
+        toolRegistryFeedback = {kind:'success',message:register ? `${tool.name} 已引入，已显示在当前设备工具栏。` : `${tool.name} 已移出列表，已有安装和目录保持原样。`};
+        renderSkillInventoryFiltered();
+        await refreshLocalWorkspace({quiet:true});
+      } catch (error) {
+        toolRegistryFeedback = {kind:'error',message:error.message};
+      } finally {
+        toolRegistryBusy = false;
+        renderToolSetup();
+      }
+      if (saved) {
+        try {
+          const response = await fetch(`${EXECUTOR_URL}/api/mac-peer-status-refresh`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+          const payload = await response.json();
+          if (!response.ok || !payload.ok) throw new Error('status pending');
+          await refresh(true);
+        } catch (_) {
+          toolRegistryFeedback.message += ' 设备上报稍后重试，本机配置已保存。';
+          renderToolSetup();
+        }
+      }
+    }
+
+    function skillToolActionPlan(item, toolId) {
+      const tool = currentDeviceTools().find((entry) => entry.id === toolId);
+      if (!tool) {
+        const known = skillInventoryTools().find((entry) => entry.id === toolId);
+        return known && !known.localInstall ? {allowed:false,reason:'此工具由对应设备维护。',route:'readonly'} : {allowed:false,reason:'先在“初始化 / 引入工具”中引入此工具。',route:'setup'};
+      }
+      if (!tool.localInstall) return {allowed:false,reason:'历史工具仅展示已有安装。',route:'readonly'};
+      if (effectiveSkillScope(item) === 'project') return {allowed:false,reason:'项目私有 Skill 需要在所属项目中维护。',route:'readonly'};
+      const state = (item.central || {}).state;
+      if (state === 'deprecated') return {allowed:false,reason:'仓库已废弃此 Skill。',route:'readonly'};
+      if (state === 'published') return skillTargetsTool(item, tool) ? {allowed:true,route:'central'} : {allowed:false,route:'readonly',reason:'此 Skill 未声明适用于该工具。'};
+      const source = macPublishSourcePath(item);
+      return source ? {allowed:true,route:'local',source} : {allowed:false,route:'readonly',reason:'等待本机助手上报可用来源路径。'};
+    }
+
+    function closeToolActionDialog() {
+      const dialog = $('tool-action-dialog');
+      if (!dialog) return;
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+    }
+
+    function showSkillToolDialog(item, toolId) {
+      const tool = skillInventoryTools().find((entry) => entry.id === toolId);
+      const plan = skillToolActionPlan(item, toolId);
+      const installed = skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()) && inventoryToolKey(pair.tool_id) === toolId);
+      const active = installed.length > 0;
+      const label = (tool || {}).label || toolId;
+      const dialog = $('tool-action-dialog');
+      $('tool-action-dialog-title').textContent = `${label} · ${item.skill_id}`;
+      $('tool-action-dialog-body').innerHTML = `<p>${active ? (installed.some((pair) => pair.is_symlink) ? '已链接到当前设备工具' : '已安装到当前设备工具') : '尚未安装到当前设备工具'}</p>${installed.map((pair) => `<div class="tool-installed-path">${escapeHtml(String(pair.path || '路径未上报'))}${pair.is_symlink && pair.source_path ? `<small>→ ${escapeHtml(pair.source_path)}</small>` : ''}</div>`).join('')}${!plan.allowed ? `<p class="muted">${escapeHtml(plan.reason)}</p>` : ''}`;
+      const writeReady = executorAvailable && executorAllowLocalWrites && !activeToolIconAction;
+      $('tool-action-dialog-actions').innerHTML = (plan.allowed ? `<button type="button" class="primary" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="install" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>${active ? '检查更新 / 重新安装' : '安装到此工具'}</button>` : '') + (active && currentDeviceTools().some((entry) => entry.id === toolId && entry.localInstall) ? `<button type="button" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="remove" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>移除此 Skill</button>` : '');
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open','');
+    }
+
+    function clickSkillToolIcon(button) {
+      const item = ((currentSkillInventoryModel || {}).items || []).find((entry) => entry.skill_id === button.dataset.skillId);
+      if (!item || selectValue('skill-inventory-location-filter') === 'other') return;
+      const plan = skillToolActionPlan(item,button.dataset.toolId);
+      if (plan.route === 'setup') {
+        selectDashboardTab('tool-setup');
+        return;
+      }
+      const installed = macInstalledToolIds(item).has(button.dataset.toolId);
+      if (installed || !plan.allowed) showSkillToolDialog(item,button.dataset.toolId);
+      else return runSkillToolAction(item.skill_id,button.dataset.toolId,'install');
+    }
+
+    async function runSkillToolAction(skillId,toolId,action) {
+      if (activeToolIconAction || !['install','remove'].includes(action)) return;
+      if (!executorAvailable || !executorAllowLocalWrites) {
+        showToolActionToast('yellow','本机工具操作暂不可用','请连接本机助手并开启本机写入后重试。');
+        return;
+      }
+      const item = ((currentSkillInventoryModel || {}).items || []).find((entry) => entry.skill_id === skillId);
+      if (!item || selectValue('skill-inventory-location-filter') === 'other') return;
+      const plan = skillToolActionPlan(item,toolId);
+      const tool = currentDeviceTools().find((entry) => entry.id === toolId);
+      if (!tool || !tool.localInstall || (action !== 'remove' && !plan.allowed)) return;
+      closeToolActionDialog();
+      activeToolIconAction = true;
+      try {
+        const button = {dataset:{skillId,toolId,toolLabel:tool.label,sourcePath:plan.source || ''}};
+        if (action === 'remove') await uninstallMacToolSkill(button);
+        else if (plan.route === 'central') await installCentralSkillToTool(button);
+        else await installLocalSkillToTool(button);
+      } finally {
+        activeToolIconAction = false;
+        setExecutorButtons(executorAvailable);
+      }
+    }
+
+    function skillToolCoverage(item) {
+      const location = selectValue('skill-inventory-location-filter');
+      const ids = skillToolIdsAtLocation(item,location);
+      const catalog = location === 'local' ? currentDeviceTools() : skillInventoryTools().filter((tool) => ids.has(tool.id));
+      const title = location === 'local' ? '当前设备工具' : (location === 'repository' ? '仓库适用工具' : '其他设备工具');
+      if (!catalog.length) return `<div class="skill-tool-coverage"><small>${title}</small>${location === 'local' ? '<button class="tool-empty-action" type="button" onclick="selectDashboardTab(\'tool-setup\')">＋ 引入工具</button>' : '<span class="muted">暂无工具声明或安装上报</span>'}</div>`;
+      let installedCount = 0;
+      const chips = catalog.map((tool) => {
+        const pairs = skillInstallationPairs(item).filter((pair) => {
+          const local = inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId());
+          return inventoryToolKey(pair.tool_id) === tool.id && (location === 'local' ? local : (location === 'other' ? !local : false));
+        });
+        const active = pairs.length > 0;
+        const linked = pairs.some((pair) => pair.is_symlink);
+        if (active) installedCount++;
+        const state = active ? (linked ? '已链接' : '已安装') : (location === 'repository' ? '仓库适用' : '未安装');
+        const plan = location === 'other' ? {allowed:false,route:'readonly'} : skillToolActionPlan(item,tool.id);
+        const action = location === 'other' ? '只读上报' : (active ? '点击查看安装或更新' : (plan.route === 'setup' ? '点击引入此工具' : (plan.allowed ? '点击安装' : (plan.reason || '只读'))));
+        const label = `${tool.label} · ${state} · ${action}`;
+        const classes = `skill-tool-presence tool-icon-button ${active ? 'installed' : (ids.has(tool.id) ? 'declared' : 'unreported')}`;
+        const content = `${toolIconSvg(tool.id)}<span class="tool-icon-state" aria-hidden="true">${active ? (linked ? '↗' : '✓') : (location === 'local' && plan.allowed ? '+' : '')}</span><span class="sr-only">${escapeHtml(label)}</span>`;
+        if (location === 'other') return `<span class="${classes}" title="${escapeHtml(label)}" role="img" aria-label="${escapeHtml(label)}">${content}</span>`;
+        const requiresWrite = !active && plan.allowed;
+        return `<button type="button" class="${classes}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(tool.id)}" data-requires-write="${requiresWrite}" onclick="clickSkillToolIcon(this)" ${requiresWrite && (!executorAvailable || !executorAllowLocalWrites || activeToolIconAction) ? 'disabled' : ''}>${content}</button>`;
+      }).join('');
+      return `<div class="skill-tool-coverage" aria-label="${title}"><small>${title}${location === 'local' ? ` <b>${installedCount}/${catalog.length}</b>` : ''}</small><div class="tool-icon-grid">${chips}</div></div>`;
     }
 
     function skillLocationBadges(item) {
@@ -12521,18 +12819,21 @@ DASHBOARD_HTML = r"""<!doctype html>
     function inventoryWithLiveLocal(inventory) {
       const baseItems = Array.isArray(inventory.items) ? inventory.items : [];
       const bySkill = {};
+      const liveTools = localWorkspaceFromExecutor && Array.isArray(localWorkspaceFromExecutor.tools)
+        ? localWorkspaceFromExecutor.tools : [];
+      const authoritativeTools = new Set(liveTools.map((tool) => tool.id));
+      if (localWorkspaceFromExecutor && localWorkspaceFromExecutor.tool_registry) {
+        (localWorkspaceFromExecutor.tool_registry.tools || []).forEach((tool) => authoritativeTools.add(tool.id));
+      }
       baseItems.forEach((item) => {
         const skillId = text(item.skill_id);
         if (!skillId) return;
         bySkill[skillId] = {
           ...item,
           central: item.central || { state: "unpublished" },
-          installations: Array.isArray(item.installations) ? [...item.installations] : [],
+          installations: Array.isArray(item.installations) ? [...new Map(item.installations.filter((entry) => !(inventoryDeviceKey(entry.device_id) === inventoryDeviceKey(currentClientId()) && authoritativeTools.has(entry.tool_id))).map((entry) => [`${entry.device_id}::${entry.tool_id}::${entry.path || ''}`, entry])).values()] : [],
         };
       });
-      const liveTools = localWorkspaceFromExecutor && Array.isArray(localWorkspaceFromExecutor.tools)
-        ? localWorkspaceFromExecutor.tools
-        : [];
       liveTools.forEach((tool) => {
         const toolId = text(tool.id || "unknown");
         const toolName = text(tool.name || toolId);
@@ -12562,6 +12863,8 @@ DASHBOARD_HTML = r"""<!doctype html>
               path: skill.path,
               content_hash: skill.content_hash,
               risk_level: skill.risk_level,
+              is_symlink: skill.is_symlink,
+              source_path: skill.source_path,
               ownership: skill.ownership,
               provenance: skill.provenance,
               project: skill.project,
@@ -12622,50 +12925,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       const installableTools = macInstallableTools(item, installed, centralState);
       const uninstallableTools = macUninstallableTools(item, installed);
       const recommendation = skillInventoryRecommendation(item, installed, centralState, installableTools, uninstallableTools);
-      const toolChecks = skillInventoryTools().map((tool) => {
-        const active = installed.has(tool.id);
-        const recentChange = recentLocalToolChangeFor(item.skill_id, tool.id);
-        const targetsThisTool = skillTargetsTool(item, tool);
-        const canInstall = centralState === "published" && effectiveScope !== "project" && targetsThisTool;
-        const canToggle = tool.localInstall && (active || canInstall);
-        const labelClass = [
-          "skill-tool-toggle-label",
-          active ? "installed" : "",
-          recentChange ? `recent-${recentChange.action}` : "",
-          canToggle ? "" : "disabled",
-        ].filter(Boolean).join(" ");
-        const recentBadge = recentChange
-          ? `<em>${recentChange.action === "installed" ? "刚安装" : "刚移除"}</em>`
-          : "";
-        const mappingState = active
-          ? "已映射"
-          : (canToggle ? "未映射" : "不可映射");
-        const title = !tool.localInstall
-          ? `${tool.label} 由对应设备客户端管理`
-          : (active
-            ? `${tool.label} 已安装；取消勾选会先检查并确认移除`
-            : (canInstall
-              ? `勾选后安装到 ${tool.label}`
-              : (!targetsThisTool
-                ? `未面向 ${tool.label}：该技能未声明投给此工具（并非缺文件，可在 targets 中加入 ${tool.id}）`
-                : toolInstallStatus(item, installed, centralState))));
-        return `
-          <label class="${labelClass}" title="${escapeHtml(title)}">
-            <input
-              type="checkbox"
-              class="skill-tool-toggle"
-              data-skill-id="${escapeHtml(text(item.skill_id))}"
-              data-tool-id="${escapeHtml(tool.id)}"
-              data-tool-label="${escapeHtml(tool.label)}"
-              data-installed="${active ? "true" : "false"}"
-              data-toggle-allowed="${canToggle ? "true" : "false"}"
-              onchange="toggleMacToolSkill(this)"
-              ${active ? "checked" : ""}
-              disabled>
-            <span>${escapeHtml(tool.label)}</span><span class="mapping-state">${mappingState}</span>${recentBadge}
-          </label>
-        `;
-      }).join("");
       const reviewAction = pending
         ? `<button type="button" class="inventory-review-button skill-row-warning" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)" aria-label="查看该 Skill 的待确认事项" title="${escapeHtml(text(item.pending))} 项待确认">△</button>`
         : "";
@@ -12682,17 +12941,6 @@ DASHBOARD_HTML = r"""<!doctype html>
           : (publishPath
             ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(publishPath)}" onclick="publishInventorySkill(this)" disabled>发布到中央仓库</button>`
             : `<span class="skill-tool-check">等待本机路径</span>`))
-        : "";
-      const localInstallButtons = (centralState === "unpublished" && effectiveScope !== "project" && publishPath)
-        ? macUnpublishedInstallTools(item, installed)
-          .map((tool) => `<button type="button" class="inventory-local-install-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-tool-id="${escapeHtml(tool.id)}" data-tool-label="${escapeHtml(tool.label)}" data-source-path="${escapeHtml(publishPath)}" onclick="installLocalSkillToTool(this)" disabled>安装到 ${escapeHtml(tool.label)}</button>`)
-          .join("")
-        : "";
-      const localInstallSection = localInstallButtons
-        ? `<div class="skill-inventory-local-install">
-             <div class="skill-inventory-local-install-hint">未在共享库：可直接从本机来源安装到其他工具（也可先保存到共享库再安装）。</div>
-             <div class="skill-inventory-local-install-buttons">${localInstallButtons}</div>
-           </div>`
         : "";
       const description = text(item.description || item.name || "");
       const scopeClass = effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
@@ -12721,11 +12969,6 @@ DASHBOARD_HTML = r"""<!doctype html>
           <details class="skill-inventory-detail" data-skill-id="${escapeHtml(text(item.skill_id))}"${openSkillInventoryDetails.has(text(item.skill_id)) ? " open" : ""}>
             <summary title="查看安装状态与高级详情" aria-label="查看安装状态与高级详情">更多</summary>
             <div class="skill-inventory-detail-body">
-              ${readOnly ? "" : skillInventoryToolSummary(item, installed, installableTools)}
-          <div class="skill-tool-matrix" aria-label="每个工具的 Skill 映射状态"${readOnly ? " hidden" : ""}>
-            <div class="skill-tool-matrix-title">工具映射（点击切换）</div>
-            <div class="skill-tool-checks">${toolChecks}</div>
-          </div>
 
               <div class="skill-inventory-primary-action ${escapeHtml(recommendation.kind)}"${readOnly ? " hidden" : ""}>
                 <strong>${escapeHtml(recommendation.title)}</strong>
@@ -12741,7 +12984,7 @@ DASHBOARD_HTML = r"""<!doctype html>
                 ${location === "repository" ? deprecateAction : ""}
                 ${location === "repository" ? reactivateAction : ""}
               </div>
-              ${readOnly ? '<p>其他设备仅展示最近上报。请在对应设备执行维护。</p>' : localInstallSection}
+              ${readOnly ? '<p>其他设备仅展示最近上报。请在对应设备执行维护。</p>' : ''}
               ${skillInventoryInstallationRows(item)}
             </div>
           </details>
@@ -12953,7 +13196,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillInventoryLocalInstallTools() {
-      return skillInventoryTools().filter((tool) => tool.localInstall);
+      return currentDeviceTools().filter((tool) => tool.localInstall);
     }
 
     function skillInventoryTools() {
@@ -13031,8 +13274,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (macPublishSourcePath(item)) return "点保存到共享库；会先检查，再要求 PUBLISH。";
         return "等待本机扫描到路径后，再决定是否共享。";
       }
-      if (recommendation && recommendation.title === "可安装到本机工具") return "勾选下面的本机工具；安装前会要求确认。";
-      if (recommendation && recommendation.title === "本机已可用") return "保持勾选即可使用；取消勾选会先检查并要求 REMOVE。";
+      if (recommendation && recommendation.title === "可安装到本机工具") return "点击工具图标安装；检查通过后再确认。";
+      if (recommendation && recommendation.title === "本机已可用") return "点击已安装图标查看路径、更新或移除。";
       return item.action || inventoryActionText(item);
     }
 
@@ -13178,6 +13421,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         const payload = await response.json();
         if (response.ok && payload.ok) {
           localWorkspaceFromExecutor = payload;
+          if (payload.tool_registry && Array.isArray(payload.tool_registry.tools)) localToolRegistry = payload.tool_registry;
+          renderToolSetup();
           executorAvailable = true;
           executorAllowPublish = Boolean(payload.allow_publish);
           executorAllowLocalWrites = Boolean(payload.allow_local_writes);
