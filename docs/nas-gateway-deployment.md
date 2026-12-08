@@ -381,6 +381,26 @@ source before replacing it atomically. Rollback restores both the previous image
 and catalog. This display catalog never writes to WebDAV, installations, or Skill
 manifests. The Mac provider does not need a release for a Gateway-only catalog.
 
+The same private catalog may optionally contain a `modules` list for reviewed
+relationships that cannot be recovered from a package name or project declaration:
+
+```json
+{"version":1,"entries":[],"modules":[{"skill_id":"example-child","content_hash":"<64 lowercase hex characters>","module_key":"reviewed:example","label":"Example module","basis":"Reviewed shared runtime and component relationship"}]}
+```
+
+These display records do not assert authorship. They leave unknown ownership,
+publication, scope and installation state unchanged. Keep actual inventories and
+supporting review evidence private. Each selected version must have matching
+Skill ID and content hash evidence for the same module key and label. Missing,
+stale or conflicting evidence leaves that item independent. Other-device and
+repository copies cannot supply a local classification. Explicit project identity
+wins if a reviewed display record conflicts with it; established vendor suites
+retain their source-based grouping. A single-member module stays an independent
+row. The catalog status also reports `module_matched_items`.
+
+Back up and atomically restore this file together with the image on release or
+rollback. A module catalog update does not distribute or edit any Skill.
+
 Project-private records also accept `project`, `project_id`, `project_name`, and
 `project_path`. If none is supplied, only a project-shaped `skills/<skill>` or
 `.claude|.codex|.cursor|.agents/skills/<skill>` path can supply the enclosing project
