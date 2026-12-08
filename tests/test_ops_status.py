@@ -50,9 +50,65 @@ from skill_sync_sidecar.tool_status import build_device_tool_status
 
 class OpsStatusTest(unittest.TestCase):
 
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute module grouping")
+    def test_modules_follow_families_and_package_paths_without_topic_or_ownership_guesses(self):
+        names = ["skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
+        functions = []
+        for name in names:
+            start = DASHBOARD_HTML.index("    function " + name + "(")
+            end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", DASHBOARD_HTML[start+1:])
+            functions.append(DASHBOARD_HTML[start:start+end.start()+1])
+        script = r"""
+const assert = require('node:assert/strict');
+let location='local',query='';
+const selectValue=()=>location,textInputValue=()=>query;
+const currentClientId=()=>'mac',inventoryDeviceKey=id=>id==='openclaw'?'oc-vps':id;
+const skillInstallationPairs=item=>item.installations||[];
+const skillPublication=item=>({kind:item.changed?'changed':'published'});
+const skillInventoryPresence=item=>({local:(item.installations||[]).some(p=>p.device_id==='mac'),repository:item.central.state==='published'||item.central.state==='deprecated',other:(item.installations||[]).some(p=>p.device_id==='oc-vps')});
+const selectedSkillInventoryIds=new Set(['aliyun-b']),openSkillInventoryGroups=new Set(),closedSkillInventoryGroups=new Set();
+const escapeHtml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const renderSkillInventoryRow=item=>`<article data-child="${escapeHtml(item.skill_id)}">child status</article>`;
+const local=(id,state='published',extra={})=>({skill_id:id,central:{state},installations:[{device_id:'mac',tool_id:'codex',path:'/home/me/.codex/skills/'+id}],...extra});
+const a=local('aliyun-a'),b=local('aliyun-b','unpublished',{pending:2,changed:true});
+const ali=local('alibabacloud-cli-guidance');
+const gs=local('gstack'),browse=local('browse','published',{installations:[{device_id:'mac',tool_id:'cursor',path:'/home/me/.cursor/skills/gstack/browse'}]});
+const unrelated=local('task-unrelated');
+assert.equal(skillModuleIdentity(a).key,'aliyun');assert.equal(skillModuleIdentity(ali).key,'aliyun');
+assert.equal(skillModuleIdentity(local('feishu-notify')).key,'lark');assert.equal(skillModuleIdentity(local('lark-mail')).key,'lark');
+assert.equal(skillModuleIdentity(gs).key,'gstack');assert.equal(skillModuleIdentity(browse).key,'gstack');
+assert.equal(skillModuleIdentity(local('task-hub')),null);assert.equal(skillModuleIdentity(local('review-quality')),null);
+assert.equal(skillModuleIdentity(local('gstackish')),null);assert.equal(skillModuleIdentity(local('aliyunrelated')),null);
+assert.equal(skillModuleIdentity(local('tool:child')).key,'namespace:tool');
+assert.equal(skillModuleIdentity(local('win-child','published',{installations:[{path:'C:\\Users\\me\\.codex\\skills\\my-package\\win-child'}]})).key,'package:my-package');
+assert.equal(skillModuleIdentity(local('demo','published',{path:'/home/me/skills/demo/SKILL.md'})),null);
+assert.equal(skillModuleIdentity(local('review','published',{installations:[{path:'/skills/gstack/review'},{path:'/skills/other/review'}]})),null);
+assert.equal(skillModuleIdentity(local('review','published',{description:'Do not use gstack'})),null);
+const items=[a,b,ali,gs,browse,unrelated];const before=JSON.stringify(items);
+let buckets=skillModuleBuckets(items,items);assert.equal(buckets.length,3);assert.equal(buckets[0].items.length,3);assert.equal(buckets[1].items.length,2);assert.equal(buckets[2].module,null);
+assert.equal(skillModuleBuckets([b],items)[0].total,3);assert.equal(skillModuleBuckets([b],[b])[0].module,null);
+let stats=skillModuleStatus([a,b],'local');assert.deepEqual(stats,{published:1,unpublished:1,retired:0,unknown:0,changed:1,installed:2,pending:2,selected:1});
+assert.equal(skillModuleStatus([a,b],'repository').changed,0);
+let currentSkillInventoryModel={items};
+let html=renderSkillInventoryGroups(items);assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,2);assert.ok(!html.includes(' open>'));assert.ok(html.includes('已选 1'));assert.ok(html.includes('2 项待确认'));assert.ok(html.includes('data-child="aliyun-b"'));
+const normalKey=skillModuleStateKey('aliyun');rememberSkillModuleExpansion({isConnected:true,open:true,dataset:{skillGroupId:normalKey}});
+html=renderSkillInventoryGroups(items);assert.ok(html.includes(' open>'));assert.equal(openSkillInventoryGroups.size,1);
+location='other';assert.notEqual(skillModuleStateKey('aliyun'),normalKey);location='local';
+query='sls';html=renderSkillInventoryGroups([b]);assert.ok(html.includes(' open>'));assert.ok(html.includes('1 / 3'));assert.ok(html.includes('仅展示当前匹配项'));
+const searchKey=skillModuleStateKey('aliyun');assert.notEqual(searchKey,normalKey);
+rememberSkillModuleExpansion({isConnected:true,open:false,dataset:{skillGroupId:searchKey}});html=renderSkillInventoryGroups([b]);assert.ok(!html.includes(' open>'),'manual close wins even during a search');
+rememberSkillModuleExpansion({isConnected:false,open:true,dataset:{skillGroupId:searchKey}});assert.ok(!openSkillInventoryGroups.has(searchKey),'detached toggle events ignored');
+const groups=[{isConnected:true,open:true,dataset:{skillGroupId:searchKey}}];global.document={querySelectorAll:()=>groups};setSkillModulesExpanded(false);assert.equal(groups[0].open,false);setSkillModulesExpanded(true);assert.ok(openSkillInventoryGroups.has(searchKey));
+assert.equal(JSON.stringify(items),before,'module presentation never rewrites authorship, paths or Skill content');
+assert.ok(skillModuleSearchText(browse).includes('gstack'));assert.ok(skillModuleSearchText(local('lark-mail')).includes('feishu'));
+"""
+        result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard filtering JavaScript")
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -88,6 +144,8 @@ assert.deepEqual(filter(items, {location:'repository', tool:'claude-code'}), ['r
 assert.deepEqual(skillInventoryPresence(items[3]), {repository:true, local:true, other:true});
 assert.deepEqual(skillInventoryPresence(items[4]), {repository:false, local:false, other:false});
 assert.equal(skillScopeLabel('unclassified'), '范围未标记');
+assert.deepEqual(filter([{skill_id:'lark-mail',scope:'global',central:{state:'published'},installations:[]}], {query:'feishu'}), ['lark-mail']);
+assert.deepEqual(filter([{skill_id:'alibabacloud-cli-guidance',scope:'global',central:{state:'published'},installations:[]}], {query:'aliyun'}), ['alibabacloud-cli-guidance']);
 assert.equal(JSON.stringify(items), before);
 let currentSkillInventoryQuick = 'pending', currentSkillInventoryTriage = 'publishable', currentSkillsHubView = 'pending';
 let redraws = 0;
