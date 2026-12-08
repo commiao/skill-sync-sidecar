@@ -1624,7 +1624,27 @@ def _load_skill_ownership_catalog(path: Path) -> dict:
                 "source": source[:120], "basis": str(entry.get("basis") or "已核对来源记录")[:500],
                 "customized": entry.get("customized") is True,
             })
-        return {"state": "loaded", "entries": entries}
+        modules = data.get("modules", [])
+        if not isinstance(modules, list):
+            raise ValueError("invalid module evidence")
+        reviewed_modules = []
+        for record in modules:
+            if not isinstance(record, dict):
+                raise ValueError("invalid module record")
+            skill_id, digest = record.get("skill_id"), record.get("content_hash")
+            key, label = record.get("module_key"), record.get("label")
+            if (not isinstance(skill_id, str) or not skill_id.strip()
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)
+                    or not isinstance(key, str) or not key.strip() or len(key) > 300
+                    or any(ord(c) < 32 or ord(c) == 127 for c in key)
+                    or not isinstance(label, str) or not label.strip() or len(label) > 120):
+                raise ValueError("incomplete module evidence")
+            reviewed_modules.append({
+                "skill_id": skill_id, "content_hash": digest, "module_key": key,
+                "label": label, "basis": str(record.get("basis") or "已核对模块关系")[:500],
+            })
+        return {"state": "loaded", "entries": entries, "modules": reviewed_modules}
     except (OSError, ValueError, TypeError):
         return {"state": "invalid", "entries": [], "message": "来源核验记录不可用，未据此分类"}
 
@@ -1713,8 +1733,15 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
     evidence_by_skill: dict[str, list[dict]] = {}
     for evidence in (ownership_catalog or {}).get("entries", []):
         evidence_by_skill.setdefault(evidence["skill_id"], []).append(evidence)
+    modules_by_skill: dict[str, list[dict]] = {}
+    for evidence in (ownership_catalog or {}).get("modules", []):
+        modules_by_skill.setdefault(evidence["skill_id"], []).append(evidence)
     items = []
     for entry in by_skill.values():
+        module_evidence = modules_by_skill.get(entry["skill_id"], [])
+        if module_evidence:
+            hashes = {record.get("content_hash") for record in [entry["central"], *entry["installations"]]}
+            entry["module_evidence"] = [dict(record) for record in module_evidence if record["content_hash"] in hashes]
         evidence = evidence_by_skill.get(entry["skill_id"], [])
         if evidence:
             hashes = {record.get("content_hash") for record in [entry["central"], *entry["installations"]]}
@@ -1749,7 +1776,8 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
         "title": "Skill 清单",
         "ownership_catalog": {"state": (ownership_catalog or {}).get("state", "missing"),
                               "message": (ownership_catalog or {}).get("message", ""),
-                              "matched_items": sum(bool(item.get("ownership_evidence")) for item in items)},
+                              "matched_items": sum(bool(item.get("ownership_evidence")) for item in items),
+                              "module_matched_items": sum(bool(item.get("module_evidence")) for item in items)},
         "scope": "current-client",
         "summary": "按 skill 查看共享库和各工具安装状态；首页只显示下一步，完整列表放在这里。",
         "total": len(items),
@@ -11811,6 +11839,24 @@ DASHBOARD_HTML = r"""<!doctype html>
       return location === 'local' || location === 'other' ? pairs : [item, central, ...pairs];
     }
 
+    // Reviewed module membership is separate from authorship. Every version
+    // in the selected location must be covered; stale or conflicting records
+    // never borrow a classification from another device or repository copy.
+    function skillReviewedModuleIdentity(item, location = 'all') {
+      const records = skillModuleRecords(item, location);
+      const hashes = new Set(records.map(record => record.content_hash).filter(Boolean));
+      if (!hashes.size || records.some(record => record.tool_id && !record.content_hash)) return null;
+      const evidence = (Array.isArray(item.module_evidence) ? item.module_evidence : []).filter(record =>
+        record && record.skill_id === item.skill_id && hashes.has(record.content_hash) &&
+        typeof record.module_key === 'string' && record.module_key.trim() &&
+        typeof record.label === 'string' && record.label.trim());
+      if ([...hashes].some(hash => !evidence.some(record => record.content_hash === hash))) return null;
+      const identities = new Map(evidence.map(record => [JSON.stringify([record.module_key,record.label]),record]));
+      if (identities.size !== 1) return null;
+      const record = [...identities.values()][0];
+      return {key:record.module_key,label:record.label,hint:'已核对模块关系',mark:record.label.slice(0,1).toUpperCase(),search:`${record.module_key} ${record.label}`};
+    }
+
     function skillProjectModuleIdentity(item, location, owner) {
       if (owner.id !== 'self') return null;
       const projects = new Map(), repositories = new Set();
@@ -11853,6 +11899,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (owner.id === 'third-party' && owner.source === 'GStack') return family('gstack','GStack 套件','gstack','G');
       if (owner.id === 'third-party' && owner.source === 'Anthropic' && ['docx','pdf','mcp-builder','skill-creator'].includes(id)) return family('anthropic-skills','Anthropic 官方 Skills','anthropics/skills · 官方技能集合','A');
       const project = skillProjectModuleIdentity(item, location, owner);
+      const reviewed = skillReviewedModuleIdentity(item, location);
+      // Explicit project identity keeps priority over a conflicting display record.
+      if (project && reviewed && project.key !== reviewed.key) return project;
+      if (reviewed) return reviewed;
       if (project) return project;
       if (/^(?:aliyun|alibabacloud)(?:[-:]|$)/.test(id)) return family('aliyun','阿里云','aliyun · alibabacloud','A');
       if (/^(?:lark|feishu)(?:[-:]|$)/.test(id)) return family('lark','飞书 / Lark','feishu · lark','飞');
