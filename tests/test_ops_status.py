@@ -553,6 +553,26 @@ async function installLocalSkillToTool(button){calls.push(['local',button.datase
 async function uninstallMacToolSkill(button){calls.push(['remove',button.dataset]);}
 const button=(skillId,toolId)=>({dataset:{skillId,toolId}});
 (async()=>{
+ location='repository';
+ const repositoryHtml=skillToolCoverage(repo);
+ assert.ok(repositoryHtml.includes('当前设备工具'));
+ assert.ok(repositoryHtml.includes('codex · 已链接 · 点击查看安装或更新'));
+ assert.ok(repositoryHtml.includes('cursor · 未安装 · 点击安装'));
+ assert.ok(repositoryHtml.includes('tool-icon-button available'));
+ const restricted={...repo,central:{state:'published',targets:['codex','openclaw']}};
+ const restrictedHtml=skillToolCoverage(restricted);
+ for(const id of writable)assert.ok(restrictedHtml.includes('data-tool-id="'+id+'"'),id+' remains visible even without a target declaration');
+ assert.ok(restrictedHtml.includes('其他适用工具'));
+ assert.ok(restrictedHtml.includes('OpenClaw · 仓库适用'));
+ assert.ok(restrictedHtml.includes('此 Skill 未声明适用于该工具。'));
+ calls.length=0;await clickSkillToolIcon(button('repo','cursor'));
+ assert.equal(calls[0][0],'central');assert.equal(calls[0][1].toolId,'cursor');
+ calls.length=0;await clickSkillToolIcon(button('repo','codex'));
+ assert.deepEqual(calls,[['inspect','repo','codex']]);
+ // A different device's installation must not count as installed here.
+ const remoteOnly=skillToolCoverage({...repo,installations:[{device_id:'oc-vps',tool_id:'cursor'}]});
+ assert.ok(remoteOnly.includes('cursor · 未安装 · 点击安装'));
+ calls.length=0;location='local';
  const html=skillToolCoverage(repo);
  for(const id of writable)assert.ok(html.includes('data-tool-id="'+id+'"'),id+' must be visible');
  assert.equal((html.match(/data-tool-id=/g)||[]).length,7);
@@ -587,6 +607,55 @@ const button=(skillId,toolId)=>({dataset:{skillId,toolId}});
 """
         result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions)+script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute in-page installation confirmation")
+    def test_tool_install_confirmation_cancels_and_writes_only_selected_tool(self):
+        functions = []
+        for name in ("confirmSkillToolInstall", "installCentralSkillToTool"):
+            start = DASHBOARD_HTML.index("    async function " + name + "(")
+            end = re.search(r"\n    (?:async )?function ", DASHBOARD_HTML[start + 1:])
+            functions.append(DASHBOARD_HTML[start:start + end.start() + 1])
+        script = r"""
+const assert=require('node:assert/strict');
+const nodes={};const $=id=>nodes[id]||(nodes[id]={value:'',disabled:false,focus(){}});
+const dialog=$('skill-install-confirm-dialog');
+dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+const escapeHtml=v=>String(v).replaceAll('<','&lt;');
+const text=String,currentClientName=()=>'Mac',currentClientHelperName=()=>'Mac helper';
+let executorAvailable=true,executorAllowLocalWrites=true;
+const EXECUTOR_URL='http://preview.invalid';
+const calls=[],changes=[],feedback=[];
+const setReviewFeedback=()=>{},setExecutorStatus=()=>{},setExecutorButtons=()=>{},showExecutorOutput=()=>{},showLocalWriteGateHelp=()=>{};
+const formatExecutorResult=JSON.stringify,executorErrorDetail=()=> 'preview failed';
+const rememberLocalToolChanges=(...args)=>changes.push(args);
+const rememberSkillRowFeedback=(...args)=>feedback.push(args);
+const refreshAfterLocalToolOperation=async()=>changes.push(['refresh']);
+let safe=true;
+const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_restore:safe})}};
+const button={dataset:{skillId:'browser',toolId:'codex',toolLabel:'Codex'}};
+const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
+(async()=>{
+ let task=installCentralSkillToTool(button);await tick();
+ assert.equal(dialog.open,true);assert.equal(calls.length,1);
+ const input=$('skill-install-confirm-word'),submit=$('skill-install-confirm-submit'),form=$('skill-install-confirm-form');
+ input.value='WRONG';input.oninput();assert.equal(submit.disabled,true);
+ form.onsubmit(event);assert.equal(calls.length,1);assert.equal(dialog.open,true);
+ $('skill-install-confirm-cancel').onclick();await task;
+ assert.equal(calls.length,1);assert.equal(changes.length,0);assert.equal(dialog.open,false);
+ calls.length=0;
+ task=installCentralSkillToTool(button);await tick();
+ assert.equal(input.value,'');assert.equal(submit.disabled,true);
+ input.value='INSTALL';input.oninput();assert.equal(submit.disabled,false);
+ form.onsubmit(event);await task;
+ assert.equal(calls.length,2);
+ assert.ok(calls[0][0].endsWith('/api/mac-tool-install-from-central-dry-run'));
+ assert.ok(calls[1][0].endsWith('/api/mac-tool-install-from-central'));
+ assert.deepEqual(calls[1][1],{skill_ids:['browser'],tool_id:'codex',confirm:'INSTALL'});
+ assert.deepEqual(changes,[[['browser'],'codex','installed'],['refresh']]);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+        result = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_operator_executor_reports_local_device_identity(self):
         with patch.dict(os.environ, {}, clear=True):

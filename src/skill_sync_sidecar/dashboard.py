@@ -6560,6 +6560,10 @@ DASHBOARD_HTML = r"""<!doctype html>
     .tool-icon-button svg { display:block; width:23px; height:23px; fill:currentColor; flex-shrink:0; }
     .tool-icon-button.installed { border-color:#a9dcc9; background:#effbf6; }
     .tool-icon-button.declared { border-color:#d5e3f7; background:#f3f7ff; }
+    .tool-icon-button.available { border-style:dashed; border-color:#b6cdf0; background:#f7faff; }
+    .tool-icon-button.available .tool-icon-state { background:#4487d8; }
+    .skill-tool-declarations { margin-top:9px; }
+    .skill-tool-declarations > small { display:block; margin-bottom:6px; color:var(--muted); font-size:10px; }
     button.tool-icon-button:hover:not(:disabled),button.tool-icon-button:focus-visible { border-color:#4e8fdf; background:#eaf3ff; box-shadow:0 0 0 2px #cfe4ff; outline:none; }
     .tool-icon-button:disabled { opacity:.48; cursor:not-allowed; }
     .tool-icon-button.unreported svg { opacity:.6; }
@@ -6594,6 +6598,10 @@ DASHBOARD_HTML = r"""<!doctype html>
     .tool-setup-feedback.success { background:#effbf6; color:#268568; }
     .tool-action-dialog { width:min(520px,calc(100vw - 32px)); border:1px solid #dce5f1; border-radius:14px; padding:20px; color:#26334a; box-shadow:0 20px 75px #182a4c33; }
     .tool-action-dialog::backdrop { background:#25344b55; }
+    #skill-install-confirm-detail { margin:16px 0; font-size:13px; line-height:1.6; }
+    #skill-install-confirm-detail ul { padding-left:20px; margin:5px 0 12px; }
+    #skill-install-confirm-word { display:block; width:100%; box-sizing:border-box; margin-top:8px; }
+    .tool-install-confirm-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
     .tool-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .tool-dialog-header h3 { margin:0; font-size:17px; overflow-wrap:anywhere; }
     .tool-dialog-header button { border:0; color:#8a96a8; font-size:20px; padding:2px 8px; }
@@ -6778,6 +6786,15 @@ DASHBOARD_HTML = r"""<!doctype html>
       <div id="tool-setup-grid"></div>
     </section>
     <dialog id="tool-action-dialog" class="tool-action-dialog" aria-labelledby="tool-action-dialog-title"><div class="tool-dialog-header"><h3 id="tool-action-dialog-title"></h3><button type="button" onclick="closeToolActionDialog()" aria-label="关闭工具安装详情">×</button></div><div id="tool-action-dialog-body"></div><div id="tool-action-dialog-actions"></div></dialog>
+    <dialog id="skill-install-confirm-dialog" class="tool-action-dialog" aria-labelledby="skill-install-confirm-title">
+      <form id="skill-install-confirm-form">
+        <div class="tool-dialog-header"><h3 id="skill-install-confirm-title"></h3></div>
+        <div id="skill-install-confirm-detail"></div>
+        <label for="skill-install-confirm-word">输入 INSTALL 确认安装</label>
+        <input id="skill-install-confirm-word" autocomplete="off" spellcheck="false" placeholder="INSTALL" />
+        <div class="tool-install-confirm-actions"><button id="skill-install-confirm-cancel" type="button">取消</button><button id="skill-install-confirm-submit" type="submit" class="primary" disabled>确认安装</button></div>
+      </form>
+    </dialog>
     <div id="tool-action-toast" class="tool-action-toast" role="status" hidden><button type="button" onclick="this.parentElement.hidden=true" aria-label="关闭操作提示">×</button><strong id="tool-action-toast-title"></strong><p id="tool-action-toast-detail"></p></div>
     <details class="support-drawer tab-mode" open>
       <summary>
@@ -8287,6 +8304,41 @@ DASHBOARD_HTML = r"""<!doctype html>
         `手动合并：${skillId}`,
         "打开诊断路径里的只读差异报告，对比 OpenClaw 版和共享库版；合并完成后，把最终版本作为一次明确变更保存。",
       );
+    }
+
+    async function confirmSkillToolInstall(options) {
+      const dialog = $('skill-install-confirm-dialog');
+      if (!dialog || typeof dialog.showModal !== 'function' || dialog.open) return false;
+      const form = $('skill-install-confirm-form');
+      const input = $('skill-install-confirm-word');
+      const submit = $('skill-install-confirm-submit');
+      const cancel = $('skill-install-confirm-cancel');
+      const word = String(options.word || 'INSTALL');
+      $('skill-install-confirm-title').textContent = options.title || '确认安装';
+      const list = (items) => (Array.isArray(items) ? items : []).map((line) => `<li>${escapeHtml(String(line))}</li>`).join('');
+      $('skill-install-confirm-detail').innerHTML = `<strong>将会</strong><ul>${list(options.will)}</ul><strong>不会</strong><ul>${list(options.willNot)}</ul>`;
+      input.value = '';
+      submit.disabled = true;
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (accepted) => {
+          if (settled) return;
+          settled = true;
+          form.onsubmit = input.oninput = cancel.onclick = dialog.oncancel = dialog.onclose = null;
+          dialog.close();
+          resolve(accepted);
+        };
+        input.oninput = () => { submit.disabled = input.value !== word; };
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          if (input.value === word) finish(true);
+        };
+        cancel.onclick = () => finish(false);
+        dialog.oncancel = (event) => { event.preventDefault(); finish(false); };
+        dialog.onclose = () => finish(false);
+        dialog.showModal();
+        input.focus();
+      });
     }
 
     function confirmProtectedWrite(options) {
@@ -10468,7 +10520,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           throw new Error(executorErrorDetail(dryRunPayload));
         }
         setReviewFeedback("green", `检查通过：${skillId}`, `下一步确认后，会只安装到 ${clientName} 的 ${toolLabel}。共享库和其他工具不会被修改。`);
-        if (!confirmProtectedWrite({
+        if (!(await confirmSkillToolInstall({
           word: "INSTALL",
           title: `确认安装到 ${toolLabel}：${skillId}`,
           will: [
@@ -10481,7 +10533,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             `不会修改 ${toolLabel} 之外的其他工具目录。`,
             "不会安装项目级 skill 到全局工具目录。",
           ],
-        })) {
+        }))) {
           setExecutorStatus("cancelled", `安装到 ${toolLabel} 已取消。`, "yellow");
           rememberSkillRowFeedback(skillId, "yellow", "安装已取消", `没有写入 ${toolLabel} 目录。`);
           setReviewFeedback("yellow", "已取消", `没有写入 ${toolLabel} 目录。`);
@@ -10558,7 +10610,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           return;
         }
         setReviewFeedback("green", `检查通过：${skillId}`, `下一步确认后，会从本机来源安装到 ${clientName} 的 ${toolLabel}。共享库不会被修改。`);
-        if (!confirmProtectedWrite({
+        if (!(await confirmSkillToolInstall({
           word: "INSTALL",
           title: `确认安装到 ${toolLabel}：${skillId}`,
           will: [
@@ -10571,7 +10623,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             `不会修改 ${toolLabel} 之外的其他工具目录。`,
             "不会安装项目级 skill 到全局工具目录。",
           ],
-        })) {
+        }))) {
           setExecutorStatus("cancelled", `安装到 ${toolLabel} 已取消。`, "yellow");
           rememberSkillRowFeedback(skillId, "yellow", "安装已取消", `没有写入 ${toolLabel} 目录。`);
           setReviewFeedback("yellow", "已取消", `没有写入 ${toolLabel} 目录。`);
@@ -12971,30 +13023,38 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function skillToolCoverage(item) {
       const location = selectValue('skill-inventory-location-filter');
+      const otherDevice = location === 'other';
       const ids = skillToolIdsAtLocation(item,location);
-      const catalog = location === 'local' ? currentDeviceTools() : skillInventoryTools().filter((tool) => ids.has(tool.id));
-      const title = location === 'local' ? '当前设备工具' : (location === 'repository' ? '仓库适用工具' : '其他设备工具');
-      if (!catalog.length) return `<div class="skill-tool-coverage"><small>${title}</small>${location === 'local' ? '<button class="tool-empty-action" type="button" onclick="selectDashboardTab(\'tool-setup\')">＋ 引入工具</button>' : '<span class="muted">暂无工具声明或安装上报</span>'}</div>`;
+      const localTools = currentDeviceTools();
+      const localIds = new Set(localTools.map((tool) => tool.id));
+      const catalog = otherDevice ? skillInventoryTools().filter((tool) => ids.has(tool.id)) : localTools;
+      const declaredElsewhere = location === 'repository'
+        ? skillInventoryTools().filter((tool) => ids.has(tool.id) && !localIds.has(tool.id)) : [];
+      const title = otherDevice ? '其他设备工具' : '当前设备工具';
+      const installations = skillInstallationPairs(item);
       let installedCount = 0;
-      const chips = catalog.map((tool) => {
-        const pairs = skillInstallationPairs(item).filter((pair) => {
+      const icon = (tool, currentDevice) => {
+        const pairs = installations.filter((pair) => {
           const local = inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId());
-          return inventoryToolKey(pair.tool_id) === tool.id && (location === 'local' ? local : (location === 'other' ? !local : false));
+          return inventoryToolKey(pair.tool_id) === tool.id && (currentDevice ? local : (otherDevice && !local));
         });
         const active = pairs.length > 0;
         const linked = pairs.some((pair) => pair.is_symlink);
-        if (active) installedCount++;
-        const state = active ? (linked ? '已链接' : '已安装') : (location === 'repository' ? '仓库适用' : '未安装');
-        const plan = location === 'other' ? {allowed:false,route:'readonly'} : skillToolActionPlan(item,tool.id);
-        const action = location === 'other' ? '只读上报' : (active ? '点击查看安装或更新' : (plan.route === 'setup' ? '点击引入此工具' : (plan.allowed ? '点击安装' : (plan.reason || '只读'))));
+        if (active && currentDevice) installedCount++;
+        const state = active ? (linked ? '已链接' : '已安装') : (currentDevice ? '未安装' : '仓库适用');
+        const plan = otherDevice ? {allowed:false,route:'readonly'} : skillToolActionPlan(item,tool.id);
+        const action = otherDevice ? '只读上报' : (active ? '点击查看安装或更新' : (plan.route === 'setup' ? '点击引入此工具' : (plan.allowed ? '点击安装' : (plan.reason || '只读'))));
         const label = `${tool.label} · ${state} · ${action}`;
-        const classes = `skill-tool-presence tool-icon-button ${active ? 'installed' : (ids.has(tool.id) ? 'declared' : 'unreported')}`;
-        const content = `${toolIconSvg(tool.id)}<span class="tool-icon-state" aria-hidden="true">${active ? (linked ? '↗' : '✓') : (location === 'local' && plan.allowed ? '+' : '')}</span><span class="sr-only">${escapeHtml(label)}</span>`;
-        if (location === 'other') return `<span class="${classes}" title="${escapeHtml(label)}" role="img" aria-label="${escapeHtml(label)}">${content}</span>`;
+        const classes = `skill-tool-presence tool-icon-button ${active ? 'installed' : (plan.allowed ? 'available' : (currentDevice ? 'unreported' : 'declared'))}`;
+        const content = `${toolIconSvg(tool.id)}<span class="tool-icon-state" aria-hidden="true">${active ? (linked ? '↗' : '✓') : (plan.allowed ? '+' : (currentDevice ? '−' : ''))}</span><span class="sr-only">${escapeHtml(label)}</span>`;
+        if (otherDevice || (!currentDevice && plan.route === 'readonly')) return `<span class="${classes}" title="${escapeHtml(label)}" role="img" aria-label="${escapeHtml(label)}">${content}</span>`;
         const requiresWrite = !active && plan.allowed;
         return `<button type="button" class="${classes}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(tool.id)}" data-requires-write="${requiresWrite}" onclick="clickSkillToolIcon(this)" ${requiresWrite && (!executorAvailable || !executorAllowLocalWrites || activeToolIconAction) ? 'disabled' : ''}>${content}</button>`;
-      }).join('');
-      return `<div class="skill-tool-coverage" aria-label="${title}"><small>${title}${location === 'local' ? ` <b>${installedCount}/${catalog.length}</b>` : ''}</small><div class="tool-icon-grid">${chips}</div></div>`;
+      };
+      const chips = catalog.map((tool) => icon(tool,!otherDevice)).join('');
+      const extra = declaredElsewhere.length ? `<div class="skill-tool-declarations"><small>其他适用工具</small><div class="tool-icon-grid">${declaredElsewhere.map((tool) => icon(tool,false)).join('')}</div></div>` : '';
+      const empty = otherDevice ? '<span class="muted">暂无工具安装上报</span>' : '<button class="tool-empty-action" type="button" onclick="selectDashboardTab(\'tool-setup\')">＋ 引入工具</button>';
+      return `<div class="skill-tool-coverage" aria-label="${title}"><small>${title}${!otherDevice && catalog.length ? ` <b>${installedCount}/${catalog.length}</b>` : ''}</small>${chips ? `<div class="tool-icon-grid">${chips}</div>` : empty}${extra}</div>`;
     }
 
     function skillLocationBadges(item) {
