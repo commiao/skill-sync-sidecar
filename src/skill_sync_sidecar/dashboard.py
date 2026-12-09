@@ -5281,29 +5281,19 @@ DASHBOARD_HTML = r"""<!doctype html>
       background: #fff1f1;
       color: var(--red);
     }
-    .skill-inventory-primary-action {
-      display: grid;
-      gap: 4px;
-      min-width: 0;
-    }
-    .skill-inventory-primary-action strong {
+    .skill-detail-description {
+      margin: 0;
       color: var(--ink);
-      font-size: 13px;
-      line-height: 1.25;
+      line-height: 1.65;
+      white-space: pre-line;
       overflow-wrap: anywhere;
     }
-    .skill-inventory-primary-action span {
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.35;
-      overflow-wrap: anywhere;
-    }
-    .skill-inventory-primary-action.pending strong {
-      color: #a16207;
-    }
-    .skill-inventory-primary-action.ready strong {
-      color: #047857;
-    }
+    .tool-setup-guide { margin: 12px 0 20px; color: var(--muted); }
+    .tool-setup-guide summary { cursor: pointer; color: var(--blue); font-weight: 650; }
+    .tool-setup-guide dl { margin: 12px 0 0; display: grid; gap: 12px; }
+    .tool-setup-guide dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; }
+    .tool-setup-guide dt { color: var(--ink); font-weight: 650; }
+    .tool-setup-guide dd { margin: 0; line-height: 1.6; }
     .skill-inventory-detail {
       grid-column: 1 / -1;
       border-top: 1px solid var(--line);
@@ -5352,25 +5342,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-    }
-    .skill-installation-list {
-      display: grid;
-      gap: 5px;
-      margin-top: 8px;
-    }
-    .skill-installation-row {
-      display: grid;
-      grid-template-columns: 110px minmax(0, 1fr);
-      gap: 8px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 6px 8px;
-      background: #fff;
-      color: var(--muted);
-      overflow-wrap: anywhere;
-    }
-    .skill-installation-row strong {
-      color: var(--ink);
     }
     .skill-tool-check {
       border: 1px solid var(--line);
@@ -6794,7 +6765,15 @@ DASHBOARD_HTML = r"""<!doctype html>
     <section id="conflict-resolution-panel" class="conflict-resolution" hidden aria-label="版本差异处理向导"></section>
     <section id="tool-setup-panel" class="tool-setup-panel panel tab-hidden" aria-labelledby="tool-setup-title">
       <div class="tool-setup-header"><div><span id="tool-setup-device" class="eyebrow">当前设备</span><h2 id="tool-setup-title">初始化 / 引入工具</h2><p id="tool-setup-count">等待读取本机工具</p></div><button type="button" onclick="refreshLocalToolRegistry()">刷新工具</button></div>
-      <p class="tool-setup-intro">引入工具后，可点击 Skill 行内的工具图标安装。移出列表会保留已有目录与安装。</p>
+      <p class="tool-setup-intro">在这里统一管理当前设备的工具与 Skill 目录。</p>
+      <details class="tool-setup-guide">
+        <summary>使用说明</summary>
+        <dl>
+          <div><dt>引入工具</dt><dd>下方列出各工具的 Skill 目录。初始化只创建目录；移出列表会保留已有应用、目录和 Skill。</dd></div>
+          <div><dt>安装与移除</dt><dd>在 Skill 列表点击工具图标安装；点击已安装图标可查看该工具的路径、更新或移除。写入前会检查并要求确认。</dd></div>
+          <div><dt>发布与同步</dt><dd>在当前设备页发布到仓库，检查通过后确认保存；同步有待确认事项时，进入“待确认”处理。其他设备由对应客户端维护。</dd></div>
+        </dl>
+      </details>
       <div id="tool-setup-feedback" class="tool-setup-feedback" role="status" hidden></div>
       <div id="tool-setup-grid"></div>
     </section>
@@ -9959,9 +9938,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           !available
             ? "等待本机助手"
             : (!executorAllowPublish ? "开启保存权限" : "标记废弃"),
-          !available
-            ? "本机助手在线后可继续。"
-            : (!executorAllowPublish ? "查看说明；不会改共享库。" : "只标记，不删除文件。"),
+          "",
         );
         button.disabled = !available || !button.dataset.skillId;
         button.title = !available
@@ -9975,10 +9952,8 @@ DASHBOARD_HTML = r"""<!doctype html>
           button,
           !available
             ? "等待本机助手"
-            : (!executorAllowPublish ? "开启保存权限" : "发布到中央仓库"),
-          !available
-            ? "本机助手在线后可继续。"
-            : (!executorAllowPublish ? "查看说明；不会写共享库。" : "先检查，再确认。"),
+            : (!executorAllowPublish ? "开启保存权限" : "发布到仓库"),
+          "",
         );
         button.disabled = !available || !button.dataset.sourcePath;
         button.title = !available
@@ -10065,9 +10040,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           !available
             ? "等待本机助手"
             : (!executorAllowPublish ? "开启保存权限" : "恢复可用"),
-          !available
-            ? "本机助手在线后可继续。"
-            : (!executorAllowPublish ? "查看说明；不会改共享库。" : "恢复共享库可用状态。"),
+          "",
         );
         button.disabled = !available || !button.dataset.skillId;
         button.title = !available
@@ -13246,13 +13219,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     function renderSkillInventoryRow(item) {
       const location = selectValue("skill-inventory-location-filter");
       const readOnly = location === "other";
-      const installed = macInstalledToolIds(item);
       const pending = Number(item.pending || 0) > 0;
       const centralState = text((item.central || {}).state || "unpublished");
       const effectiveScope = effectiveSkillScope(item);
-      const installableTools = macInstallableTools(item, installed, centralState);
-      const uninstallableTools = macUninstallableTools(item, installed);
-      const recommendation = skillInventoryRecommendation(item, installed, centralState, installableTools, uninstallableTools);
       const reviewAction = pending
         ? `<button type="button" class="inventory-review-button skill-row-warning" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)" aria-label="查看该 Skill 的待确认事项" title="${escapeHtml(text(item.pending))} 项待确认">△</button>`
         : "";
@@ -13267,9 +13236,14 @@ DASHBOARD_HTML = r"""<!doctype html>
         ? (effectiveScope === "device-private"
           ? `<span class="skill-tool-check">设备私有不共享</span>`
           : (publishPath
-            ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(publishPath)}" onclick="publishInventorySkill(this)" disabled>发布到中央仓库</button>`
+            ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(publishPath)}" onclick="publishInventorySkill(this)" disabled>发布到仓库</button>`
             : `<span class="skill-tool-check">等待本机路径</span>`))
         : "";
+      const detailActions = [
+        !readOnly && pending ? `<button type="button" class="inventory-review-button" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)">查看 ${escapeHtml(text(item.pending))} 项待确认</button>` : "",
+        location === "local" ? publishAction : "",
+        location === "repository" ? deprecateAction + reactivateAction : "",
+      ].filter(Boolean).join("");
       const description = text(item.description || item.name || "");
       const scopeClass = effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
       return `
@@ -13295,25 +13269,12 @@ DASHBOARD_HTML = r"""<!doctype html>
           ${skillToolCoverage(item)}
 
           <details class="skill-inventory-detail" data-skill-id="${escapeHtml(text(item.skill_id))}"${openSkillInventoryDetails.has(text(item.skill_id)) ? " open" : ""}>
-            <summary title="查看安装状态与高级详情" aria-label="查看安装状态与高级详情">更多</summary>
+            <summary title="查看 Skill 说明与操作" aria-label="查看 Skill 说明与操作">更多</summary>
             <div class="skill-inventory-detail-body">
 
-              <div class="skill-inventory-primary-action ${escapeHtml(recommendation.kind)}"${readOnly ? " hidden" : ""}>
-                <strong>${escapeHtml(recommendation.title)}</strong>
-                <span>${escapeHtml(recommendation.detail)}</span>
-              </div>
-              <div class="skill-inventory-action"${readOnly ? " hidden" : ""}>
-                <strong>下一步</strong>
-                <span>${escapeHtml(skillInventoryNextActionText(item, recommendation, centralState))}</span>
-              </div>
+              <p class="skill-detail-description">${escapeHtml(description && description !== "-" ? description : "暂无说明")}</p>
               ${skillInventoryRowFeedbackHtml(item)}
-              <div class="skill-inventory-action-row">
-                ${location === "local" ? publishAction : ""}
-                ${location === "repository" ? deprecateAction : ""}
-                ${location === "repository" ? reactivateAction : ""}
-              </div>
-              ${readOnly ? '<p>其他设备仅展示最近上报。请在对应设备执行维护。</p>' : ''}
-              ${skillInventoryInstallationRows(item)}
+              ${detailActions ? `<div class="skill-inventory-action-row">${detailActions}</div>` : ""}
             </div>
           </details>
         </article>
@@ -13379,80 +13340,6 @@ DASHBOARD_HTML = r"""<!doctype html>
           <span>${escapeHtml(feedback.detail)}</span>
         </div>
       `;
-    }
-
-    function skillInventoryInstallationRows(item) {
-      const location = selectValue("skill-inventory-location-filter");
-      const installations = skillInstallationPairs(item).filter((installed) => {
-        const local = inventoryDeviceKey(installed.device_id) === inventoryDeviceKey(currentClientId());
-        return location === "local" ? local : (location === "other" ? !local : true);
-      });
-      if (!installations.length) return '<div class="empty">此页签暂无设备安装记录。</div>';
-      return `<div class="skill-installation-list">${installations.map((installed) => `
-        <div class="skill-installation-row">
-          <strong>${escapeHtml(String(installed.device_name || installed.device_id || ""))} · ${escapeHtml(String(installed.tool_name || installed.tool_id || "工具"))}</strong>
-          <span>${escapeHtml(String(installed.path || "未上报路径"))}</span>
-        </div>
-      `).join("")}</div>`;
-    }
-
-    function skillInventoryRecommendation(item, installed, centralState, installableTools, uninstallableTools) {
-      const pending = Number(item.pending || 0);
-      const effectiveScope = effectiveSkillScope(item);
-      if (pending > 0) {
-        return {
-          kind: "pending",
-          title: "先处理同步确认",
-          detail: `${pending} 项待确认；回到顶部任务卡，按推荐按钮走。`,
-        };
-      }
-      if (centralState === "deprecated") {
-        return {
-          kind: "muted",
-          title: "已废弃，默认不再安装",
-          detail: "需要重新使用时，先恢复可用状态。",
-        };
-      }
-      if (centralState === "unpublished") {
-        if (effectiveScope === "project") {
-          return {
-            kind: "muted",
-            title: "项目级：随项目仓维护",
-            detail: "不从全局清单一键安装；在项目仓声明和同步。",
-          };
-        }
-        if (macPublishSourcePath(item)) {
-          return {
-            kind: "ready",
-            title: "可保存到共享库",
-            detail: "先检查，再确认保存；保存后其他工具和设备才可安装。",
-          };
-        }
-        return {
-          kind: "muted",
-          title: "等待本机来源路径",
-          detail: "先让本机客户端扫描到这个 skill，再决定是否保存共享。",
-        };
-      }
-      if (Array.isArray(installableTools) && installableTools.length > 0) {
-        return {
-          kind: "ready",
-          title: "可安装到本机工具",
-          detail: `可安装到 ${installableTools.map((tool) => tool.label).join("、")}；展开后勾选即可。`,
-        };
-      }
-      if (Array.isArray(uninstallableTools) && uninstallableTools.length > 0) {
-        return {
-          kind: "ready",
-          title: "本机已可用",
-          detail: `已安装在 ${uninstallableTools.map((tool) => tool.label).join("、")}；展开后可取消勾选移除。`,
-        };
-      }
-      return {
-        kind: "muted",
-        title: "当前不用处理",
-        detail: "共享库已有版本；本机暂无可执行安装动作。",
-      };
     }
 
     function codexInstallStatus(item, installed, centralState) {
@@ -13584,27 +13471,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (state === "published") return "已在共享库";
       if (state === "deprecated") return "已废弃";
       return "未在共享库";
-    }
-
-    function inventoryActionText(item) {
-      if (item.sync_state === "source_changed") return "改完后检查最新版本。";
-      if (item.sync_state === "pending_publish") return "检查通过后可保存共享库。";
-      if ((item.central || {}).state === "unpublished") return "可选择保存到共享库。";
-      return "可选择安装到本机工具。";
-    }
-
-    function skillInventoryNextActionText(item, recommendation, centralState) {
-      const state = text(centralState || (item.central || {}).state || "unpublished");
-      if (Number(item.pending || 0) > 0) return "先查看待审详情；不会自动写入或删除。";
-      if (state === "deprecated") return "需要重新使用时，先点恢复可用。";
-      if (state === "unpublished") {
-        if (effectiveSkillScope(item) === "project") return "保持在项目仓维护，不走全局安装。";
-        if (macPublishSourcePath(item)) return "点保存到共享库；会先检查，再要求 PUBLISH。";
-        return "等待本机扫描到路径后，再决定是否共享。";
-      }
-      if (recommendation && recommendation.title === "可安装到本机工具") return "点击工具图标安装；检查通过后再确认。";
-      if (recommendation && recommendation.title === "本机已可用") return "点击已安装图标查看路径、更新或移除。";
-      return item.action || inventoryActionText(item);
     }
 
     function renderLocalWorkspace(workspace) {

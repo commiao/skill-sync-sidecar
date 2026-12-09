@@ -16,6 +16,11 @@ Skills and links. Reintroducing it makes those installations visible again.
 This preference controls dashboard operations and peer observation; it does not
 rewrite an independently configured automatic fanout policy.
 
+General usage instructions and tool directory roots live in this setup page.
+Skill rows’ **更多** shows the full Skill description, specific actions and recent
+operation feedback. It does not repeat installation tutorials or a list of all
+installation paths. Select a tool icon when its exact path is needed.
+
 Every registered tool is shown as a compact icon on current-device Skill rows;
 icons wrap rather than hiding tools behind a count. Hover or focus for its name
 and installation status. Clicking a missing installation uses the existing
