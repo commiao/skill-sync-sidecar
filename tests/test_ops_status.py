@@ -84,8 +84,9 @@ assert.equal(skillModuleIdentity(local('win-child','published',{installations:[{
 assert.equal(skillModuleIdentity(local('demo','published',{path:'/home/me/skills/demo/SKILL.md'})),null);
 assert.equal(skillModuleIdentity(local('review','published',{installations:[{path:'/skills/gstack/review'},{path:'/skills/other/review'}]})),null);
 assert.equal(skillModuleIdentity(local('review','published',{description:'Do not use gstack'})),null);
-const items=[a,b,ali,gs,browse,unrelated];const before=JSON.stringify(items);
-let buckets=skillModuleBuckets(items,items);assert.equal(buckets.length,3);assert.equal(buckets[0].items.length,3);assert.equal(buckets[1].items.length,2);assert.equal(buckets[2].module,null);
+const independent=local('another-independent');
+const items=[unrelated,a,independent,b,ali,gs,browse];const before=JSON.stringify(items);
+let buckets=skillModuleBuckets(items,items);assert.equal(buckets.length,4);assert.equal(buckets[0].items.length,3);assert.equal(buckets[1].items.length,2);assert.deepEqual(buckets.filter(b=>!b.module).map(b=>b.items[0].skill_id),['task-unrelated','another-independent']);assert.deepEqual(buckets.filter(b=>b.module).map(b=>b.module.key),['aliyun','gstack']);assert.ok(buckets.slice(0,2).every(b=>b.module));
 assert.equal(skillModuleBuckets([b],items)[0].total,3);assert.equal(skillModuleBuckets([b],[b])[0].module,null);
 let stats=skillModuleStatus([a,b],'local');assert.deepEqual(stats,{published:1,unpublished:1,retired:0,unknown:0,changed:1,installed:2,pending:2,selected:1});
 assert.equal(skillModuleStatus([a,b],'repository').changed,0);
