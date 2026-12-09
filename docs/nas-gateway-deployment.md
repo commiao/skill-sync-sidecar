@@ -12,6 +12,19 @@ Gateway is read-only:
 - It does not upload skills.
 - It does not write into tool skill roots.
 
+## Production release entry
+
+Use the [formal human NAS batch](release.md#formal-human-batch-nas-gateway)
+for an existing deployment. The fleet-ops project manifest binds the full gate
+and controlled publisher to the same human-selected main commit. The Compose
+and Docker commands below describe initial setup and diagnosis; they do not
+replace batch provenance, rollback preparation or post-release acceptance.
+
+The publisher keeps the existing private environment and ownership/module
+catalog untouched. Its fixed target is the established NAS Gateway and its
+Compose guard rejects changes to observer configuration. Backup/probe records
+and actual source/HTTP/image checks are required before marking a batch done.
+
 ## Synology Container Manager
 
 Use the repository Dockerfile and compose example:

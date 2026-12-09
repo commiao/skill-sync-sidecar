@@ -59,6 +59,53 @@ scripts/status-current.sh
 
 The gate must be green before a release is promoted from the current Mac validation node.
 
+## Formal human batch: NAS Gateway
+
+The task-hub release board is the production entry for the `skill-sync-sidecar`
+project. Its fleet-ops manifest entry publishes **only NAS Gateway**. It does not
+switch the Mac sidecar runtime or restart observers, Harness or OpenClaw.
+
+1. Merge reviewed source into main. Deploy fleet-ops with the manifest entry and
+   batch-ID forwarding before expecting the worker to advertise this project.
+2. Refresh the release collector's actual `origin/main` observation and wait for
+   fresh worker capabilities. A human selects `skill-sync-sidecar` on the task-hub
+   release board and clicks deploy. Agents must not create batches as a human.
+3. The existing worker freezes the displayed full main SHA into
+   `release/<batch-id>`, runs lightweight preflight for the whole selected batch,
+   then runs `bash scripts/verify-release.sh full` in an independent checkout.
+   The normal operational gate is required; the dashboard-only exception and
+   `SKILL_SYNC_SKIP_OPS_STATUS` are not production bypasses for this entry.
+4. After a recorded full-test pass, the worker calls
+   `python3 scripts/release-nas-gateway.py <same-full-sha>`, passing its actual
+   batch ID in `FLEET_OPS_DEPLOY_BATCH_ID`. The publisher independently reads the
+   live batch and requires its frozen SHA, dedicated worker claim, preflight and
+   full-test passes. It cannot create or claim a batch.
+5. Accept the batch events together with the actual NAS source, image, HTTP and
+   protected-service checks. A script exit alone is not complete acceptance.
+
+The publisher rejects a dirty or mismatched checkout, non-mainline source,
+changed Compose, unsafe archive paths and production source/config drift.
+It backs up the deployed source and private runtime, probes the old and new
+images in disposable isolated containers, then switches only Gateway under a
+service lock. Failed cutover restores old source/config/image and verifies the
+old HTTP page and protected containers; failed rollback retains the lock for
+manual reconciliation. Do not delete that lock or retry an interrupted batch
+without checking the actual production state.
+
+Local receipts are private under
+`~/.local/state/skill-sync-sidecar/nas-releases/<attempt>/release.json`; full test
+and deployment logs are under
+`~/.local/state/fleet-ops/deployment-batches/`. NAS backups and probe/check logs
+remain in the private deployment root's `backups/<release-id>/`. Runtime archives
+and full container inspection contain secrets and must remain private on NAS.
+Archive sanitized batch snapshots, exact commits, test counts, receipt and
+post-release measurements in the private fleet-ops evidence directory for the
+current task. Never commit credentials or actual personal inventories here.
+
+A verified release updates the collector's source-drift measurement for this
+NAS surface. That observation does not claim a Mac runtime release. The Mac
+release procedure below remains separate.
+
 ## Mac installed release
 
 The Mac runtime is `~/.local/share/skill-sync-sidecar/current`, a link to
