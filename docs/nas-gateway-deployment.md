@@ -477,3 +477,23 @@ that preference survives page refreshes of data within the same tab/search
 context, independently from other tabs and searches. A browser page reload
 starts a new expansion session. Search and filters retain their existing
 per-tab behavior and all displayed result totals still count individual Skills.
+
+
+### Skill row installation controls
+
+Repository and current-device rows show every registered current-device tool,
+including missing installations. Green checks/arrows identify installations or
+links; a blue plus starts the existing single-Skill, single-tool precheck and
+installation flow. Incompatible tools remain visible with their reason; target
+declarations outside the registered local list appear separately and do not
+count as local installations. Other-device records never imply a local install.
+
+Single-tool installation uses an in-page INSTALL confirmation, including embedded
+browsers without native prompt support. A wrong word or cancellation never sends
+the installation request. Existing backend scope, permission and backup checks
+still apply; project-private Skills are not installed into global tool roots.
+
+General help and directory roots are centralized in 初始化 / 引入工具. A row's
+更多 shows its full Skill description, specific actions and recent operation
+feedback; it does not repeat generic tutorials or all installation paths. Click
+a tool icon to inspect that installation's exact path on demand.
