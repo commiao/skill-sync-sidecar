@@ -152,6 +152,7 @@ def publish(repo, sha, evidence, batch_id):
     stage = ROOT + "/.deploy-staging/" + release_id
     summary["release_id"] = release_id
     summary["nas_backup"] = ROOT + "/backups/" + release_id
+    summary_file.write_text(json.dumps(summary, indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="sidecar-nas-source-") as temp:
         source = Path(temp)
         (source / "candidate.tar").write_bytes(candidate_tar)
