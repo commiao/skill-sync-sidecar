@@ -16,25 +16,10 @@ Skills and links. Reintroducing it makes those installations visible again.
 This preference controls dashboard operations and peer observation; it does not
 rewrite an independently configured automatic fanout policy.
 
-General usage instructions and tool directory roots live in this setup page.
-Skill rows’ **更多** shows the full Skill description, specific actions and recent
-operation feedback. It does not repeat installation tutorials or a list of all
-installation paths. Select a tool icon when its exact path is needed.
-
-Every registered current-device tool is shown on both repository and current-device
-Skill rows, even when that Skill has not been installed into it. Green checks/arrows
-mark local installations; a blue plus marks an eligible installation action.
-Incompatible tools remain visible with their reason on hover. Repository targets
-outside the current device's registered list are shown separately as declarations;
-these are not counted as local installations. Other-device records cannot make a
-local icon appear installed.
-
 Every registered tool is shown as a compact icon on current-device Skill rows;
 icons wrap rather than hiding tools behind a count. Hover or focus for its name
 and installation status. Clicking a missing installation uses the existing
-single-tool preview and in-page INSTALL confirmation (including embedded browsers
-without native prompt support). Cancelling or entering a different word does not
-install anything. Clicking an installed icon opens
+single-tool preview and INSTALL confirmation. Clicking an installed icon opens
 its paths and explicit update/remove actions. REMOVE remains required for a
 Skill removal and the existing backup mechanism is retained. Actual symbolic
 links are distinguished from copied installations. Project-private Skills must
