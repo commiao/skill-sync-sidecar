@@ -11956,7 +11956,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         }
         bucket.items.push(item);
       });
-      return buckets;
+      return [...buckets.filter(bucket => bucket.module), ...buckets.filter(bucket => !bucket.module)];
     }
 
     function skillModuleStatus(items, location) {
