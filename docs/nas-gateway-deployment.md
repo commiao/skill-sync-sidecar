@@ -506,7 +506,7 @@ browsers without native prompt support. A wrong word or cancellation never sends
 the installation request. Existing backend scope, permission and backup checks
 still apply; project-private Skills are not installed into global tool roots.
 
-General help and directory roots are centralized in 初始化 / 引入工具. A row's
-更多 shows its full Skill description, specific actions and recent operation
-feedback; it does not repeat generic tutorials or all installation paths. Click
-a tool icon to inspect that installation's exact path on demand.
+General help and directory roots are centralized in 初始化 / 引入工具. Rows show
+the Skill description once, with no 更多 disclosure. Recent operation feedback
+appears directly on the row. Click a tool icon to inspect that installation's
+exact path on demand.
