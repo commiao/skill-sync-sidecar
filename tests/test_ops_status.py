@@ -421,7 +421,7 @@ async function fetch(url) {
         done = subprocess.run([shutil.which("node"), "-e", DASHBOARD_HTML[start:end] + script], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
-    def test_skill_dimensions_are_visible_and_installation_controls_stay_in_details(self):
+    def test_skill_dimensions_are_visible_and_rows_use_direct_tool_actions(self):
         self.assertIn('aria-label="Skill 主要分类"', DASHBOARD_HTML)
         for dimension in ("scope", "ownership", "project", "tool"):
             self.assertIn('data-dimension="' + dimension + '"', DASHBOARD_HTML)
@@ -453,7 +453,7 @@ const SKILL_TAB_FILTER_IDS=['search','sort','central-filter','scope-filter','own
 let currentSkillManagementTab='repository',currentSkillInventoryModel={items:[]};
 let currentSkillInventoryQuick='all',currentSkillInventoryTriage='all',currentSkillsHubView='all';
 const skillManagementTabFilters={};
-let selectedSkillInventoryIds=new Set(['repo-selection']),openSkillInventoryDetails=new Set(['repo-detail']);
+let selectedSkillInventoryIds=new Set(['repo-selection']);
 const controls=Object.fromEntries(SKILL_TAB_FILTER_IDS.map(key=>['skill-inventory-'+key,{value:key==='search'?'repo search':(key==='sort'?'name':'all')}]));
 controls['skill-inventory-location-filter']={value:'repository'};
 const $=(id)=>controls[id];
@@ -462,7 +462,7 @@ global.window={lastDashboard:{}};
 selectSkillManagementTab('local');
 assert.equal(controls['skill-inventory-search'].value,'');
 assert.equal(controls['skill-inventory-location-filter'].value,'local');
-assert.equal(selectedSkillInventoryIds.size,0);assert.equal(openSkillInventoryDetails.size,0);
+assert.equal(selectedSkillInventoryIds.size,0);
 controls['skill-inventory-search'].value='local search';
 controls['skill-inventory-ownership-filter'].value='self';
 selectSkillManagementTab('repository');
@@ -1913,7 +1913,6 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertIn("安装到 Codex", DASHBOARD_HTML)
             self.assertIn("Codex 已安装", DASHBOARD_HTML)
             self.assertIn("项目级不装全局", DASHBOARD_HTML)
-            self.assertIn("skill-inventory-detail", DASHBOARD_HTML)
             self.assertIn("tool-icon-grid", DASHBOARD_HTML)
             self.assertIn("skill-tool-matrix", DASHBOARD_HTML)
             self.assertIn("clickSkillToolIcon", DASHBOARD_HTML)
@@ -1921,15 +1920,12 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertIn("未安装", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-select {\n      grid-column: 1;\n      grid-row: 1;", DASHBOARD_HTML)
             self.assertIn(".skill-inventory-row-main { grid-column: 3; grid-row: 1;", DASHBOARD_HTML)
-            self.assertIn(".skill-inventory-detail { grid-column: 6; grid-row: 1;", DASHBOARD_HTML)
-            self.assertIn(".skill-inventory-detail { grid-column: 1 / -1; grid-row: 4;", DASHBOARD_HTML)
             self.assertIn('id="tool-action-dialog"', DASHBOARD_HTML)
             self.assertIn("查看路径和状态", DASHBOARD_HTML)
             self.assertIn("refreshAfterLocalToolOperation", DASHBOARD_HTML)
             self.assertIn("refreshLocalWorkspace({ quiet: true })", DASHBOARD_HTML)
             self.assertIn("document.addEventListener(\"toggle\"", DASHBOARD_HTML)
             self.assertIn("openSkillInventoryGroups", DASHBOARD_HTML)
-            self.assertIn("openSkillInventoryDetails", DASHBOARD_HTML)
             self.assertIn("skill-inventory-row-icon", DASHBOARD_HTML)
             self.assertIn("currentDashboardTab === \"skill-list\"", DASHBOARD_HTML)
             self.assertIn("openReviewDetailsForSkill", DASHBOARD_HTML)
@@ -1958,8 +1954,6 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertIn("inventory-publish-button", DASHBOARD_HTML)
             self.assertIn("publishInventorySkill", DASHBOARD_HTML)
             self.assertIn("macPublishSourcePath", DASHBOARD_HTML)
-            self.assertIn("设备私有不共享", DASHBOARD_HTML)
-            self.assertIn("data-source-path", DASHBOARD_HTML)
             self.assertIn("不会安装到 OpenClaw、Windows 或其他工具", DASHBOARD_HTML)
             self.assertIn("标记废弃", DASHBOARD_HTML)
             self.assertIn("恢复可用", DASHBOARD_HTML)

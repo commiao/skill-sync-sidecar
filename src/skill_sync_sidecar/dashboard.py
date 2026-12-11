@@ -5250,6 +5250,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       overflow-wrap: anywhere;
     }
     .skill-inventory-row-feedback {
+      grid-column: 1 / -1;
       display: grid;
       gap: 2px;
       border: 1px solid var(--line);
@@ -5281,49 +5282,12 @@ DASHBOARD_HTML = r"""<!doctype html>
       background: #fff1f1;
       color: var(--red);
     }
-    .skill-detail-description {
-      margin: 0;
-      color: var(--ink);
-      line-height: 1.65;
-      white-space: pre-line;
-      overflow-wrap: anywhere;
-    }
     .tool-setup-guide { margin: 12px 0 20px; color: var(--muted); }
     .tool-setup-guide summary { cursor: pointer; color: var(--blue); font-weight: 650; }
     .tool-setup-guide dl { margin: 12px 0 0; display: grid; gap: 12px; }
     .tool-setup-guide dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; }
     .tool-setup-guide dt { color: var(--ink); font-weight: 650; }
     .tool-setup-guide dd { margin: 0; line-height: 1.6; }
-    .skill-inventory-detail {
-      grid-column: 1 / -1;
-      border-top: 1px solid var(--line);
-      padding-top: 8px;
-      color: var(--muted);
-      font-size: 12px;
-    }
-    .skill-inventory-detail > summary {
-      cursor: pointer;
-      color: var(--blue);
-      font-weight: 760;
-      list-style: none;
-    }
-    .skill-inventory-detail > summary::-webkit-details-marker {
-      display: none;
-    }
-    .skill-inventory-detail > summary::after {
-      content: "展开";
-      margin-left: 6px;
-      color: var(--muted);
-      font-weight: 650;
-    }
-    .skill-inventory-detail[open] > summary::after {
-      content: "收起";
-    }
-    .skill-inventory-detail-body {
-      margin-top: 6px;
-      display: grid;
-      gap: 6px;
-    }
     .skill-tool-matrix {
       grid-column: 1 / -1;
       display: grid;
@@ -6341,32 +6305,6 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-tool-toggle-label.disabled:hover { border-color: #dfe5ec; background: #f8fafc; color: #5f6b7a; }
     .skill-tool-toggle-label .mapping-state { font-size: 11px; font-weight: 720; opacity: .88; }
     .skill-tool-toggle { flex: 0 0 auto; }
-    .skill-inventory-detail {
-      grid-column: 5;
-      grid-row: 1;
-      margin: 0;
-      border: 0;
-      border-radius: 0;
-      justify-self: end;
-    }
-    .skill-inventory-detail > summary {
-      padding: 7px 9px;
-      border: 1px solid #dfe5ec;
-      border-radius: 7px;
-      color: #667085;
-      background: #fff;
-      font-size: 12px;
-      white-space: nowrap;
-    }
-    .skill-inventory-detail[open] {
-      grid-column: 3 / -1;
-      grid-row: 3;
-      align-self: stretch;
-      margin-top: 2px;
-      border-top: 1px solid #edf0f4;
-    }
-    .skill-inventory-detail[open] > summary { margin-top: 8px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-    .skill-inventory-detail-body { padding: 9px 0 0; }
     .simple-workbench,
     .simple-action-panel,
     .conflict-resolution { margin-top: 0; }
@@ -6402,7 +6340,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skill-inventory-row { grid-template-columns: auto 34px minmax(0, 1fr) auto auto; }
       .skill-inventory-row-actions { grid-column: 3; grid-row: 2; justify-content: flex-start; }
       .skill-tool-matrix { grid-column: 3 / -1; grid-row: 3; }
-      .skill-inventory-detail[open] { grid-column: 1 / -1; grid-row: 4; }
     }
     @media (max-width: 560px) {
       .dashboard-sidebar { display: block; }
@@ -6425,9 +6362,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skill-inventory-row-actions .skill-tool-check { font-size: 11px; }
       .skill-inventory-row-icon { width: 32px; height: 32px; }
       .skill-inventory-description { -webkit-line-clamp: 2; }
-      .skill-inventory-detail { grid-column: 1 / -1; grid-row: 4; justify-self: stretch; }
       .skill-tool-matrix { grid-column: 1 / -1; grid-row: 3; grid-template-columns: 1fr; gap: 6px; }
-      .skill-inventory-detail[open] { grid-column: 1 / -1; grid-row: 4; }
       .skill-inventory-list-panel > summary span:last-child { display: none; }
     }
 
@@ -6469,7 +6404,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-extra-filter-options select[hidden] { display: none !important; }
     .skill-location-badge { background: #f3f5f8; color: #667085; padding: 3px 7px; border-radius: 5px; font-size: 11px; }
     .skill-location-unreported { font-size: 11px; color: #929dad; }
-    .skill-inventory-row { grid-template-columns: 18px 40px minmax(0, 1fr) 142px 320px 46px; min-height: 98px; gap: 14px; padding: 16px; }
+    .skill-inventory-row { grid-template-columns: 18px 40px minmax(0, 1fr) 142px 320px; min-height: 98px; gap: 14px; padding: 16px; }
     .skill-inventory-row-icon { width: 40px; height: 40px; background: #f1f6ff; border-color: #dce9ff; color: #4a7aca; font-size: 17px; font-weight: 600; }
     .skill-inventory-name { font-size: 15px; font-weight: 650; }
     .skill-row-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -6490,21 +6425,14 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-tool-presence.declared { color: #526b8d; background: #f1f6fe; }
     .skill-tool-presence.declared i { color: #5584c5; background: #e0ecff; }
     .skill-tool-extra { font-size: 10px; color: #68798e; padding: 3px; }
-    .skill-inventory-detail { grid-column: 6; grid-row: 1; }
-    .skill-inventory-detail[open] { grid-column: 1 / -1; grid-row: 2; }
-    .skill-inventory-detail > summary::after { content: none; }
-    .skill-inventory-detail > summary { padding: 6px 8px; border: 0; background: transparent; color: #69788e; font-size: 12px; }
-    .skill-inventory-detail .skill-tool-matrix { display: block; margin-bottom: 14px; }
     .skill-row-warning { padding: 0; border: 0; background: transparent; color: #cc8a2e; font-size: 16px; line-height: 1; flex: 0 0 auto; }
     .skill-inventory-active-view, .skill-inventory-list-panel > summary { display: none; }
     .skill-inventory-result-note { margin: 2px 0 12px; font-size: 12px; }
     @media (max-width: 1250px) {
-      .skill-inventory-row { grid-template-columns: 18px 36px minmax(160px, 1fr) 135px auto; gap: 10px; }
+      .skill-inventory-row { grid-template-columns: 18px 36px minmax(160px, 1fr) 135px; gap: 10px; }
       .skill-tool-coverage { grid-column: 3 / 5; grid-row: 2; padding: 0; border: 0; }
       .skill-tool-coverage > small { display: inline; margin-right: 10px; }
       .skill-tool-coverage > div { display: inline-flex; }
-      .skill-inventory-detail { grid-column: 5; }
-      .skill-inventory-detail[open] { grid-column: 1 / -1; grid-row: 3; }
       .skills-sync-notice { position: static; width: fit-content; max-width: 100%; margin-top: 10px; }
     }
     @media (max-width: 700px) {
@@ -6530,9 +6458,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skill-inventory-row-main { grid-column: 3 / 5; }
       .skill-row-scope { grid-column: 3; grid-row: 2; }
       .skill-tool-coverage { grid-column: 3 / 5; grid-row: 3; }
-      .skill-inventory-detail { grid-column: 4; grid-row: 2; }
-      .skill-inventory-detail[open] { grid-column: 1 / -1; grid-row: 4; }
-      .skill-inventory-detail .skill-tool-matrix { display: block; }
       #skill-inventory-sort { flex: 0 1 auto; }
     }
 
@@ -6550,11 +6475,10 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-inventory-meta .skill-publication-badge.published { color:#168164; background:#effaf5; border-color:#c6e9dc; }
     .skill-inventory-meta .skill-publication-badge.unpublished, .skill-inventory-meta .skill-publication-badge.changed { color:#97651b; background:#fff9ef; border-color:#eed8ad; }
     .skill-inventory-meta .skill-project-badge { color:#795ba2; border-color:#e2d9ef; background:#f9f6ff; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .skill-inventory-detail-body [hidden] { display:none !important; }
     @media(max-width:700px) { .skill-location-tabs { gap:0; } .skill-location-tabs button { flex:1; justify-content:center; padding:11px 6px; gap:7px; font-size:13px; } .skill-project-note { display:block; margin-top:7px; } }
 
     /* Compact, complete tool strip: every registered tool gets its own action. */
-    .skill-inventory-row { grid-template-columns:18px 40px minmax(0,1fr) 142px minmax(240px,360px) 46px; }
+    .skill-inventory-row { grid-template-columns:18px 40px minmax(0,1fr) 142px minmax(240px,360px); }
     .tool-icon-grid { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
     .tool-icon-button { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:0 0 33px; width:33px; height:33px; padding:5px; border:1px solid #e3e8ef; border-radius:8px; background:#f8fafc; }
     .tool-icon-button svg { display:block; width:23px; height:23px; fill:currentColor; flex-shrink:0; }
@@ -6572,7 +6496,6 @@ DASHBOARD_HTML = r"""<!doctype html>
     .tool-icon-button .tool-icon-state:empty { display:none; }
     .skill-tool-coverage > small b { margin-left:5px; color:#66788e; font-size:10px; font-weight:500; }
     .tool-empty-action { font-size:11px; color:#3978d7; padding:5px 8px; }
-    .skill-inventory-detail-body { grid-template-columns:minmax(0,1fr); align-items:start; }
     .skill-inventory-local-install-buttons { align-items:flex-start; }
     .skill-inventory-local-install-buttons button { min-height:32px; height:auto; }
     .tool-setup-panel { padding:24px; }
@@ -7357,7 +7280,6 @@ DASHBOARD_HTML = r"""<!doctype html>
     let selectedSkillInventoryIds = new Set();
     let openSkillInventoryGroups = new Set();
     let closedSkillInventoryGroups = new Set();
-    let openSkillInventoryDetails = new Set();
     let recentLocalToolChanges = [];
     let recentSkillRowFeedback = [];
     let lastOperationFeedback = null;
@@ -12741,7 +12663,6 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (control) control.value = saved[key] || (key === "search" ? "" : (key === "sort" ? "name" : "all"));
       });
       selectedSkillInventoryIds.clear();
-      openSkillInventoryDetails.clear();
       currentSkillInventoryQuick = "all";
       currentSkillInventoryTriage = "all";
       currentSkillsHubView = "all";
@@ -13280,30 +13201,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       const location = selectValue("skill-inventory-location-filter");
       const readOnly = location === "other";
       const pending = Number(item.pending || 0) > 0;
-      const centralState = text((item.central || {}).state || "unpublished");
       const effectiveScope = effectiveSkillScope(item);
       const reviewAction = pending
         ? `<button type="button" class="inventory-review-button skill-row-warning" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)" aria-label="查看该 Skill 的待确认事项" title="${escapeHtml(text(item.pending))} 项待确认">△</button>`
         : "";
-      const deprecateAction = centralState === "published"
-        ? `<button type="button" class="central-deprecate-button" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="deprecateCentralSkill(this)" disabled>标记废弃</button>`
-        : "";
-      const reactivateAction = centralState === "deprecated"
-        ? `<button type="button" class="central-reactivate-button" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="reactivateCentralSkill(this)" disabled>恢复可用</button>`
-        : "";
-      const publishPath = macPublishSourcePath(item);
-      const publishAction = centralState === "unpublished"
-        ? (effectiveScope === "device-private"
-          ? `<span class="skill-tool-check">设备私有不共享</span>`
-          : (publishPath
-            ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(publishPath)}" onclick="publishInventorySkill(this)" disabled>发布到仓库</button>`
-            : `<span class="skill-tool-check">等待本机路径</span>`))
-        : "";
-      const detailActions = [
-        !readOnly && pending ? `<button type="button" class="inventory-review-button" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)">查看 ${escapeHtml(text(item.pending))} 项待确认</button>` : "",
-        location === "local" ? publishAction : "",
-        location === "repository" ? deprecateAction + reactivateAction : "",
-      ].filter(Boolean).join("");
       const description = text(item.description || item.name || "");
       const scopeClass = effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
       return `
@@ -13328,15 +13229,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           <div class="skill-row-scope ${scopeClass}">${escapeHtml(skillScopeLabel(effectiveScope))}</div>
           ${skillToolCoverage(item)}
 
-          <details class="skill-inventory-detail" data-skill-id="${escapeHtml(text(item.skill_id))}"${openSkillInventoryDetails.has(text(item.skill_id)) ? " open" : ""}>
-            <summary title="查看 Skill 说明与操作" aria-label="查看 Skill 说明与操作">更多</summary>
-            <div class="skill-inventory-detail-body">
-
-              <p class="skill-detail-description">${escapeHtml(description && description !== "-" ? description : "暂无说明")}</p>
-              ${skillInventoryRowFeedbackHtml(item)}
-              ${detailActions ? `<div class="skill-inventory-action-row">${detailActions}</div>` : ""}
-            </div>
-          </details>
+          ${skillInventoryRowFeedbackHtml(item)}
         </article>
       `;
     }
@@ -14372,12 +14265,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!target || target.tagName !== "DETAILS") return;
       if (target.classList.contains("skill-group")) {
         rememberSkillModuleExpansion(target);
-      }
-      if (target.classList.contains("skill-inventory-detail")) {
-        const skillId = target.dataset.skillId || "";
-        if (!skillId) return;
-        if (target.open) openSkillInventoryDetails.add(skillId);
-        else openSkillInventoryDetails.delete(skillId);
       }
     }, true);
     window.addEventListener("resize", rerenderReviewQueueIfViewportModeChanged);
