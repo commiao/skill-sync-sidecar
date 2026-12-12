@@ -1710,6 +1710,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "path": skill.get("path"),
                         "content_hash": skill.get("content_hash"),
                         "publish_content_hash": skill.get("publish_content_hash"),
+                        "release_version": skill.get("release_version"),
                         "risk_level": skill.get("risk_level"),
                         "is_symlink": skill.get("is_symlink", False),
                         "source_path": skill.get("source_path"),
@@ -12789,6 +12790,29 @@ DASHBOARD_HTML = r"""<!doctype html>
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
       const matching = local.filter(matches);
+      const repository = (central.provenance || {}).repository;
+      const references = pairs => pairs.map(pair => pair.release_version).filter(ref =>
+        ref && typeof ref.commit === "string" && ref.commit && ref.content_hash && repository && ref.repository === repository);
+      const here = references(local);
+      const refs = here.length ? here : references(skillInstallationPairs(item));
+      const release = refs[0];
+      if (digest && release && refs.every(ref => ref.content_hash === release.content_hash && ref.commit === release.commit)) {
+        const latest = digest === release.content_hash;
+        const groups = new Map();
+        const states = {current:"最新版", behind:"落后", metadata:"仅清单不同", different:"内容不同，新旧待核实"};
+        for (const pair of local) {
+          const ref = pair.release_version;
+          const state = ref && refs.includes(ref) ? ref.copy_state : "unknown";
+          const label = states[state] || "版本待核实";
+          if (!groups.has(label)) groups.set(label, new Set());
+          groups.get(label).add(pair.tool_name || pair.tool_id);
+        }
+        const detail = [...groups].map(([label, tools]) => label + "：" + [...tools].join("、")).join("；");
+        // A known release can only be published from a matching package.
+        const sources = different.filter(pair => pair.publish_content_hash === release.content_hash);
+        return {kind:different.length ? "changed" : "published", label:latest ? "远程已是最新版" : "远程与最新版不同",
+          detail, release, latest, different:sources};
+      }
       if (different.length) {
         const names = (pairs) => [...new Set(pairs.map((pair) => pair.tool_name || pair.tool_id))].join("、");
         const detail = [matching.length && `一致：${names(matching)}`, `有差异：${names(different)}`].filter(Boolean).join("；");
@@ -13300,6 +13324,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               path: skill.path,
               content_hash: skill.content_hash,
               publish_content_hash: skill.publish_content_hash,
+              release_version: skill.release_version,
               risk_level: skill.risk_level,
               is_symlink: skill.is_symlink,
               source_path: skill.source_path,
@@ -13359,6 +13384,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (selectValue("skill-inventory-location-filter") !== "local") return {allowed:false, reason:""};
       if (effectiveSkillScope(item) === "device-private") return {allowed:false, reason:"设备私有不共享"};
       if (!["unpublished", "changed"].includes(publication.kind)) return {allowed:false, reason:""};
+      if (publication.release && (publication.latest || !publication.different.length)) return {allowed:false, reason:""};
       // An update must use a genuinely different local copy, not an unchanged preferred tool.
       const source = {...item, installations:publication.different || skillInstallationPairs(item)};
       const sourcePath = macPublishSourcePath(source);
@@ -13378,7 +13404,11 @@ DASHBOARD_HTML = r"""<!doctype html>
       const action = plan.allowed
         ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(plan.sourcePath)}" data-publish-label="${escapeHtml(plan.label)}" onclick="publishInventorySkill(this)" disabled>${escapeHtml(plan.label)}</button>`
         : (plan.reason ? `<span class="skill-row-publish-note">${escapeHtml(plan.reason)}</span>` : "");
-      return `<div class="skill-row-publication" title="${escapeHtml(publication.detail)}"><small>远程仓库</small><strong class="skill-publication-state ${publication.kind}">${labels[publication.kind] || labels.unknown}</strong>${publication.kind === "changed" ? `<span class="skill-row-version">${escapeHtml(publication.detail)}</span>` : ""}${publication.label === "已发布 · 版本一致" ? '<span class="skill-row-version">版本一致</span>' : ""}</div>${action}`;
+      if (publication.release) {
+        const version = publication.release.commit.slice(0, 8);
+        return `<div class="skill-row-publication" title="按项目正式发布版本 ${escapeHtml(version)} 核对"><small>远程仓库</small><strong class="skill-publication-state ${publication.latest ? "published" : "changed"}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span></div>${action}`;
+      }
+      return `<div class="skill-row-publication" title="${escapeHtml(publication.detail)}"><small>远程仓库</small><strong class="skill-publication-state ${publication.kind}">${labels[publication.kind] || labels.unknown}</strong>${publication.kind === "changed" ? `<span class="skill-row-version">${escapeHtml(publication.detail)}</span>` : ""}${["published","changed"].includes(publication.kind) ? '<span class="skill-row-version">最新版待核实</span>' : ""}${publication.label === "已发布 · 版本一致" ? '<span class="skill-row-version">版本一致</span>' : ""}</div>${action}`;
     }
 
     function renderSkillInventoryRow(item) {

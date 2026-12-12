@@ -8,6 +8,7 @@ from typing import Iterable, Mapping, Optional
 from .config import sidecar_skills_root
 from .local_skill import publication_content_hash
 from .model import SkillRecord
+from .release_versions import release_version
 from .scanner import scan_roots
 from .project_tools import observed_project_roots
 
@@ -159,6 +160,8 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
     items: list[dict] = []
     for record in records:
         skill = record.to_dict()
+        publish_hash = publication_content_hash(record)
+        release = release_version(record, publish_hash, Path.home() / ".local/share")
         observed = Path(skill.get("skill_md") or (str(skill.get("path")) + "/SKILL.md")).expanduser().absolute().parent
         items.append(
             {
@@ -172,7 +175,8 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
                 "is_symlink": observed.is_symlink() or bool(observed_root and observed_root.is_symlink()),
                 "project_path": skill.get("project_path"),
                 "content_hash": record.content_hash,
-                "publish_content_hash": publication_content_hash(record),
+                "publish_content_hash": publish_hash,
+                **({"release_version": release} if release else {}),
                 "risk_level": skill.get("risk_level"),
                 "targets": skill.get("targets") or [],
             }
