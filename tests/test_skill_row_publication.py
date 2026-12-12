@@ -21,6 +21,7 @@ class SkillRowPublicationTest(unittest.TestCase):
     def test_remote_status_and_publish_sources_respect_location_scope_and_versions(self):
         self.run_js(["skillRowPublishPlan", "skillRowPublicationStatus", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
 const assert = require('node:assert/strict');
+const pendingSkillPublications=new Map();
 const text=v=>v==null||v===''?'-':String(v),escapeHtml=v=>String(v).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
 const currentClientId=()=>'mac',effectiveSkillScope=item=>item.scope||'global';
 let location='local';const selectValue=()=>location;
@@ -32,6 +33,18 @@ assert.equal(skillRowPublishPlan(item).sourcePath,'/local/"example');
 const changed={...item,central:{state:'published',content_hash:'old'},installations:[copy('codex','old','/unchanged'),copy('cursor','new','/changed'),copy('qoder','foreign','/foreign','nas')]};
 assert.equal(skillRowPublishPlan(changed).sourcePath,'/changed');
 assert.ok(skillRowPublicationStatus(changed).includes('更新到远程仓库'));
+// The publisher adds a manifest to Cursor's copy. Compare the resulting package
+// with the actual refreshed repository hash and leave other copies actionable.
+const packaged={...copy('cursor','cursor-raw','/cursor'),publish_content_hash:'package'};
+const linked=copy('codex','old','/linked');
+const mixed={...changed,central:{state:'published',content_hash:'package'},installations:[packaged,linked]};
+const mixedHtml=skillRowPublicationStatus(mixed);
+assert.ok(mixedHtml.includes('一致：cursor；有差异：codex'));
+assert.ok(mixedHtml.includes('从 codex 更新到远程仓库'));
+assert.equal(skillRowPublishPlan(mixed).sourcePath,'/linked');
+const published={...mixed,installations:[packaged]};
+assert.ok(skillRowPublicationStatus(published).includes('版本一致'));
+assert.equal(skillRowPublishPlan(published).allowed,false);
 const same={...changed,installations:[copy('codex','old','/same')]};
 assert.ok(skillRowPublicationStatus(same).includes('版本一致'));assert.equal(skillRowPublishPlan(same).allowed,false);
 for (const state of [{}, {state:'deprecated'}]) {
@@ -48,8 +61,9 @@ for (location of ['repository','other']) {
 """)
 
     def test_publish_precheck_cancel_confirmation_and_permission_boundaries(self):
-        self.run_js(["confirmSkillWrite", "skillPublishFeedback", "fetchSkillPublishResult", "publishInventorySkill", "skillRowPublishPlan", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
+        self.run_js(["savePendingSkillPublications", "reconcileSkillPublications", "skillRowPublicationStatus", "confirmSkillWrite", "skillPublishFeedback", "fetchSkillPublishResult", "publishInventorySkill", "skillRowPublishPlan", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
 const assert=require('node:assert/strict');
+const pendingSkillPublications=new Map();
 const text=v=>v==null||v===''?'-':String(v),escapeHtml=v=>String(v).replaceAll('<','&lt;');
 const currentClientId=()=>'mac',currentClientName=()=>'Mac',currentClientHelperName=()=>'Mac helper';
 const effectiveSkillScope=item=>item.scope||'global';let location='local';const selectValue=()=>location;
@@ -63,8 +77,16 @@ const setExecutorButtons=()=>{},setReviewFeedback=()=>{},setExecutorStatus=()=>{
 const showInventoryPublishGateHelp=()=>help++;
 const formatExecutorResult=JSON.stringify,executorErrorDetail=()=> 'unsafe preview';
 const rememberSkillRowFeedback=(...args)=>feedback.push(args);
-const refreshLocalWorkspace=async()=>refreshes++,refresh=async()=>refreshes++;
-const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new'})}};
+const refreshLocalWorkspace=async()=>refreshes++;
+let listRefreshed=true;
+const refresh=async()=>{
+ refreshes++;
+ assert.ok(skillRowPublicationStatus(item).includes('已上传 · 等待仓库确认'));
+ assert.ok(!skillRowPublishPlan(item).allowed);
+ if(listRefreshed)item.central={state:'published',content_hash:'new'};
+ reconcileSkillPublications({items:[item]},listRefreshed?'snapshot-new':'old');
+};
+const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new',item:{local_hash:'new'}})}};
 const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
 const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
 (async()=>{
@@ -79,6 +101,13 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  calls.length=0;task=publishInventorySkill(button);await tick();input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
  assert.equal(calls.length,2);assert.ok(calls[1][0].endsWith('/api/local-skill/publish'));
  assert.deepEqual(calls[1][1],{path:'/local/example',confirm:'PUBLISH'});assert.equal(refreshes,2);
+ assert.ok(feedback.at(-1)[2].includes('仓库已确认本次发布内容'));assert.ok(skillRowPublicationStatus(item).includes('版本一致'));
+ item.central={state:'unpublished'};listRefreshed=false;
+ task=publishInventorySkill(button);await tick();input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
+ assert.equal(feedback.at(-1)[1],'yellow');assert.ok(feedback.at(-1)[2].includes('等待仓库确认'));
+ const requestCount=calls.length;await publishInventorySkill(button);assert.equal(calls.length,requestCount);
+ reconcileSkillPublications({items:[{...item,central:{state:'published',content_hash:'new'}}]},'snapshot-new');
+ assert.equal(pendingSkillPublications.size,0);
  calls.length=0;safe=false;await publishInventorySkill(button);assert.equal(calls.length,1);assert.equal(dialog.open,false);
  calls.length=0;safe=true;executorAllowPublish=false;await publishInventorySkill(button);assert.equal(calls.length,0);assert.equal(help,1);
  executorAllowPublish=true;executorAvailable=false;await publishInventorySkill(button);assert.equal(calls.length,0);
@@ -91,6 +120,7 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
     def test_noop_pending_failure_and_duplicate_clicks_have_visible_row_feedback(self):
         self.run_js(["skillPublishFeedback", "publishInventorySkill"], r"""
 const assert=require('node:assert/strict');
+const pendingSkillPublications=new Map();
 let activeSkillPublishId='',executorAvailable=true,executorAllowPublish=true;
 const item={skill_id:'example'};let currentSkillInventoryModel={items:[item]};
 const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
@@ -123,6 +153,43 @@ async function fetchSkillPublishResult(endpoint) {
  mode='race';await publishInventorySkill(button);assert.ok(rows.at(-1)[2].includes('无需更新'));
  assert.equal(rows.filter(v=>v[1]==='green'&&v[2].includes('已上传')).length,0);
  await publishInventorySkill({dataset:{skillId:'example',sourcePath:'/stale'}});assert.equal(rows.at(-1)[2],'发布来源已变化');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+
+    def test_delayed_receipt_survives_reload_and_expires_without_claiming_confirmation(self):
+        self.run_js(["loadPendingSkillPublications", "savePendingSkillPublications", "reconcileSkillPublications"], r"""
+const assert=require('node:assert/strict');
+let stored=null;
+const sessionStorage={getItem:()=>stored,setItem:(k,v)=>stored=v};
+let pendingSkillPublications=loadPendingSkillPublications();
+const feedback=[],rememberSkillRowFeedback=(...args)=>feedback.push(args);
+pendingSkillPublications.set('skill',{snapshotId:'upload',at:Date.now()});
+savePendingSkillPublications();
+pendingSkillPublications=loadPendingSkillPublications();
+const inventory={items:[{skill_id:'skill',central:{state:'published'}}]};
+reconcileSkillPublications(inventory,'old');
+assert.equal(pendingSkillPublications.size,1);assert.equal(feedback.length,0);
+reconcileSkillPublications(inventory,'upload');
+assert.equal(loadPendingSkillPublications().size,0);assert.equal(feedback.at(-1)[1],'green');
+pendingSkillPublications.set('skill',{snapshotId:'upload',digest:'new',at:Date.now()-181000});
+reconcileSkillPublications(inventory,'old');
+assert.equal(pendingSkillPublications.size,0);assert.equal(feedback.at(-1)[2],'已上传 · 确认超时');
+""")
+
+    def test_poll_checks_pending_repository_once_per_tick_without_overlapping_reads(self):
+        self.run_js(["refreshDashboardInterval"], r"""
+const assert=require('node:assert/strict');
+const pendingSkillPublications=new Map([['skill',{}]]);
+let checkingPendingPublications=false,activeSkillPublishId='',currentDashboardTab='skill-list';
+let reads=0,localReads=0,release;
+const refresh=async force=>{assert.equal(force,true);reads++;await new Promise(resolve=>release=resolve)};
+const refreshLocalWorkspace=()=>localReads++,reconcileSkillPublications=()=>{};
+(async()=>{
+ const first=refreshDashboardInterval();await refreshDashboardInterval();
+ assert.equal(reads,1);assert.equal(localReads,0);
+ release();await first;assert.equal(checkingPendingPublications,false);
+ const next=refreshDashboardInterval();assert.equal(reads,2);release();await next;
+ pendingSkillPublications.clear();await refreshDashboardInterval();assert.equal(localReads,1);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """)
 

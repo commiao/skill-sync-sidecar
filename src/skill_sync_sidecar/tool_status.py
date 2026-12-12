@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Iterable, Mapping, Optional
 
 from .config import sidecar_skills_root
+from .local_skill import publication_content_hash
+from .model import SkillRecord
 from .scanner import scan_roots
 from .project_tools import observed_project_roots
 
@@ -67,18 +69,12 @@ def build_device_tool_status(
         installed_paths = [path for path in root_paths if path.exists()]
         plugins = _tool_plugin_inventory((plugin_manifests or {}).get(tool_id))
         installed = bool(installed_paths) or bool(plugins and plugins.get("state") == "detected")
-        count = 0
-        risk = {"ok": 0, "warning": 0, "error": 0}
         skill_items: list[dict] = []
         if installed:
             try:
                 for index, path in enumerate(installed_paths):
-                    data = scan_roots([f"{tool_id}-{index}={path}"], follow_symlinks=True).to_dict()
-                    count += int(data.get("total", 0))
-                    by_risk = dict(data.get("by_risk", {}))
-                    for key in risk:
-                        risk[key] += int(by_risk.get(key, 0))
-                    skill_items.extend(_tool_skill_items(data, observed_root=path))
+                    scan = scan_roots([f"{tool_id}-{index}={path}"], follow_symlinks=True)
+                    skill_items.extend(_tool_skill_items(scan.skills, observed_root=path))
             except Exception as exc:  # pragma: no cover - dashboard telemetry should stay best-effort
                 tools.append(
                     {
@@ -159,11 +155,10 @@ def _device_name(peer_id: str) -> str:
     return peer_id
 
 
-def _tool_skill_items(scan_data: dict, *, observed_root: Optional[Path] = None) -> list[dict]:
+def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional[Path] = None) -> list[dict]:
     items: list[dict] = []
-    for skill in scan_data.get("skills", []):
-        if not isinstance(skill, dict):
-            continue
+    for record in records:
+        skill = record.to_dict()
         observed = Path(skill.get("skill_md") or (str(skill.get("path")) + "/SKILL.md")).expanduser().absolute().parent
         items.append(
             {
@@ -176,7 +171,8 @@ def _tool_skill_items(scan_data: dict, *, observed_root: Optional[Path] = None) 
                 "source_path": skill.get("path"),
                 "is_symlink": observed.is_symlink() or bool(observed_root and observed_root.is_symlink()),
                 "project_path": skill.get("project_path"),
-                "content_hash": skill.get("content_hash"),
+                "content_hash": record.content_hash,
+                "publish_content_hash": publication_content_hash(record),
                 "risk_level": skill.get("risk_level"),
                 "targets": skill.get("targets") or [],
             }

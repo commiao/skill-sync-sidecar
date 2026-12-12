@@ -13,10 +13,10 @@ from typing import Optional, Sequence
 from .protect import copy_tree_writable, remove_path
 from .config import ConfigError, configured_local_root
 from .approved_push import _assert_remote_matches_cache, _build_merged_snapshot, _snapshot_id, _write_sync_base_record
-from .model import SkillFile
+from .model import SkillFile, SkillRecord
 from .project_tools import project_tool_root
 from .remote import Remote, build_upload_plan, upload_snapshot
-from .scanner import hash_skill_files, scan_skill
+from .scanner import hash_skill_files, is_excluded, scan_skill
 from .sync_apply import PUSH_ACTIONS
 from .sync_plan import build_sync_plan
 from .sync_state import build_sync_status
@@ -88,11 +88,10 @@ def analyze_local_skill(
         tool_targets = default_local_tool_targets()
     source = _skill_dir(source_path)
     record = scan_skill("local-import", source, source / "SKILL.md")
-    manifest = _load_manifest(source / "manifest.json")
-    scope = str(manifest.get("scope") or _infer_scope(source))
-    targets = [str(item) for item in (manifest.get("targets") or _default_targets(scope))]
-    skill_id = str(manifest.get("skill_id") or record.skill_id)
-    manifest_data = _manifest_for(record, manifest, skill_id=skill_id, scope=scope, targets=targets)
+    manifest_data = _publication_manifest(record)
+    scope = manifest_data["scope"]
+    targets = manifest_data["targets"]
+    skill_id = manifest_data["skill_id"]
     desired_hash = _desired_content_hash(record, manifest_data)
     if default_targets and scope == "project":
         tool_targets = tuple(
@@ -339,7 +338,22 @@ def _default_targets(scope: str) -> list[str]:
     return list(DEFAULT_PROJECT_TARGETS if scope == "project" else DEFAULT_GLOBAL_TARGETS)
 
 
-def _manifest_for(record, manifest: dict, *, skill_id: str, scope: str, targets: Sequence[str]) -> dict:
+def publication_content_hash(record: SkillRecord) -> Optional[str]:
+    """Hash the publishable representation using the files already scanned."""
+    if record.risk_level == "error":
+        return None
+    try:
+        return _desired_content_hash(record, _publication_manifest(record))
+    except (LocalSkillError, TypeError, AttributeError):
+        # A malformed or concurrently replaced manifest must not hide the tool's inventory.
+        return None
+
+
+def _publication_manifest(record: SkillRecord) -> dict:
+    manifest = _load_manifest(record.path / "manifest.json")
+    scope = str(manifest.get("scope") or _infer_scope(record.path))
+    targets = [str(item) for item in (manifest.get("targets") or _default_targets(scope))]
+    skill_id = str(manifest.get("skill_id") or record.skill_id)
     data = {
         "protocol_version": 0,
         "skill_id": skill_id,
@@ -570,6 +584,7 @@ def _timestamp_id() -> str:
 def _desired_content_hash(record, manifest: dict) -> str:
     files = [file for file in record.files if file.path != "manifest.json"]
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    files.append(SkillFile("manifest.json", len(manifest_bytes), sha256(manifest_bytes).hexdigest()))
+    if not is_excluded("manifest.json", manifest.get("exclude") or []):
+        files.append(SkillFile("manifest.json", len(manifest_bytes), sha256(manifest_bytes).hexdigest()))
     files.sort(key=lambda item: item.path)
     return hash_skill_files(files)
