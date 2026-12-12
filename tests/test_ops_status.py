@@ -611,7 +611,7 @@ const button=(skillId,toolId)=>({dataset:{skillId,toolId}});
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute in-page installation confirmation")
     def test_tool_install_confirmation_cancels_and_writes_only_selected_tool(self):
         functions = []
-        for name in ("confirmSkillToolInstall", "installCentralSkillToTool"):
+        for name in ("confirmSkillWrite", "installCentralSkillToTool"):
             start = DASHBOARD_HTML.index("    async function " + name + "(")
             end = re.search(r"\n    (?:async )?function ", DASHBOARD_HTML[start + 1:])
             functions.append(DASHBOARD_HTML[start:start + end.start() + 1])
@@ -1806,7 +1806,7 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertIn("showInventoryPublishGateHelp", DASHBOARD_HTML)
             self.assertIn("showCentralMutationGateHelp", DASHBOARD_HTML)
             self.assertIn("发布到中央仓库", DASHBOARD_HTML)
-            self.assertIn("先检查，再确认，把这个本机 skill 发布到中央仓库", DASHBOARD_HTML)
+            self.assertIn("先检查，再确认，把这个本机 Skill 发布到远程仓库", DASHBOARD_HTML)
             self.assertIn("保存权限未开启；点击查看开启方法", DASHBOARD_HTML)
             self.assertIn("开启保存权限", DASHBOARD_HTML)
             self.assertIn("bulkInstallCandidatesForTool", DASHBOARD_HTML)

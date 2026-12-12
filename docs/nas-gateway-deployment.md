@@ -510,3 +510,20 @@ General help and directory roots are centralized in 初始化 / 引入工具. Ro
 the Skill description once, with no 更多 disclosure. Recent operation feedback
 appears directly on the row. Click a tool icon to inspect that installation's
 exact path on demand.
+
+
+### Skill row publication and layout
+
+Skill rows keep their descriptions in a narrower, wrapping two-line summary;
+hovering exposes the complete description. The middle column always reports the
+remote repository state, including unpublished, published, local differences,
+retired and unknown. Current-device rows can publish a local source or update a
+differing copy through the existing helper precheck, followed by an in-page
+PUBLISH confirmation showing the exact source path. Cancellation and failed
+prechecks send no publish request. Device-private and other-device records never
+offer publishing; an unavailable helper or missing source remains unavailable.
+
+Current-device tools and additional target declarations appear side by side in
+one wider strip. At smaller widths the strip moves below the text and uses
+horizontal scrolling rather than wrapping icons. Target declarations remain
+separate from actual current-device installations and do not affect coverage.
