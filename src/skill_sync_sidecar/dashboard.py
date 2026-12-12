@@ -6554,6 +6554,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-row-publication { display:flex; flex-wrap:wrap; align-items:center; gap:5px 7px; font-size:12px; line-height:1.4; }
     .skill-row-publication > small { flex-basis:100%; color:#8d97a5; font-size:10px; }
     .skill-publication-state { font-size:12px; font-weight:600; color:#8792a2; }
+    .skill-publication-state.confirming { color:#326bc4; }
     .skill-publication-state.published { color:#168164; }
     .skill-publication-state.changed, .skill-publication-state.unpublished { color:#a17020; }
     .skill-publication-state.retired { color:#a66a68; }
@@ -7335,6 +7336,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     let recentLocalToolChanges = [];
     let recentSkillRowFeedback = [];
     let activeSkillPublishId = "";
+    const pendingSkillPublications = loadPendingSkillPublications();
+    let checkingPendingPublications = false;
+    let latestSummaryRequest = 0;
     let lastOperationFeedback = null;
     let currentReviewQueueItems = [];
     let legacySkillshubMigrationPreview = null;
@@ -11153,6 +11157,36 @@ DASHBOARD_HTML = r"""<!doctype html>
       }
     }
 
+    function loadPendingSkillPublications() {
+      try {
+        const entries = JSON.parse(sessionStorage.getItem("pendingSkillPublications") || "[]");
+        return new Map(entries.filter(([id, receipt]) => typeof id === "string" && receipt && receipt.snapshotId && Number.isFinite(receipt.at)));
+      } catch { return new Map(); }
+    }
+
+    function savePendingSkillPublications() {
+      try { sessionStorage.setItem("pendingSkillPublications", JSON.stringify([...pendingSkillPublications])); }
+      catch { /* The current page still holds the receipts if storage is unavailable. */ }
+    }
+
+    function reconcileSkillPublications(inventory, snapshotId) {
+      if (!pendingSkillPublications.size) return;
+      const items = (inventory || {}).items || [];
+      for (const [id, receipt] of pendingSkillPublications) {
+        const item = items.find((entry) => entry.skill_id === id);
+        const central = (item || {}).central || {};
+        const confirmed = central.state === "published" && (receipt.digest
+          ? central.content_hash === receipt.digest : snapshotId === receipt.snapshotId);
+        if (!confirmed && Date.now() - receipt.at < 180000) continue;
+        pendingSkillPublications.delete(id);
+        savePendingSkillPublications();
+        const detail = confirmed ? `已核对仓库发布内容，上传版本 ${receipt.snapshotId}。`
+          : `已收到版本 ${receipt.snapshotId} 的上传回执。仓库清单仍待核实，请刷新后再决定是否更新。`;
+        rememberSkillRowFeedback(id, confirmed ? "green" : "yellow",
+          confirmed ? "仓库已确认本次发布内容" : "已上传 · 确认超时", detail);
+      }
+    }
+
     function skillPublishFeedback(skillId, kind, title, detail) {
       rememberSkillRowFeedback(skillId, kind, title, detail);
       showToolActionToast(kind, title, detail);
@@ -11185,7 +11219,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     async function publishInventorySkill(button) {
       const skillId = button.dataset.skillId || "";
       const sourcePath = button.dataset.sourcePath || "";
-      if (activeSkillPublishId) return;
+      if (activeSkillPublishId || pendingSkillPublications.has(skillId)) return;
       if (!skillId || !sourcePath) {
         showToolActionToast("yellow", "无法开始发布", "缺少本机来源，请刷新列表后重试。");
         return;
@@ -11258,20 +11292,15 @@ DASHBOARD_HTML = r"""<!doctype html>
           skillPublishFeedback(skillId, "yellow", "发布结果待核实", "执行器没有返回有效的上传记录，请刷新并核对仓库后再操作。");
           setExecutorStatus("unknown", "上传记录待核实。", "yellow");
         } else {
-          skillPublishFeedback(skillId, "green", `${skillId} 已上传到远程仓库`, `已写入 ${payload.uploaded_files} 个文件，版本 ${payload.snapshot_id}。正在核对仓库版本。`);
+          pendingSkillPublications.set(skillId, {
+            snapshotId:payload.snapshot_id, digest:(payload.item || {}).local_hash, at:Date.now(),
+          });
+          savePendingSkillPublications();
+          skillPublishFeedback(skillId, "yellow", "已上传 · 等待仓库确认",
+            `已写入 ${payload.uploaded_files} 个文件，版本 ${payload.snapshot_id}。正在自动核对仓库清单。`);
           setExecutorStatus("published", `${skillId} 已上传到远程仓库。`, "green");
         }
-        await refreshLocalWorkspace();
-        const refreshed = await refresh(true);
-        if (payload.mode === "publish" && payload.snapshot_id && Number(payload.uploaded_files) > 0) {
-          const updated = ((currentSkillInventoryModel || {}).items || []).find((entry) => entry.skill_id === skillId);
-          const digest = (payload.item || {}).local_hash;
-          const verified = refreshed && digest && updated && (updated.central || {}).state === "published" && updated.central.content_hash === digest;
-          const detail = verified
-            ? `仓库已确认本次发布内容。${skillPublication(updated).detail}`
-            : "已收到上传回执，列表尚未确认本次发布内容。请刷新核对。";
-          rememberSkillRowFeedback(skillId, verified ? "green" : "yellow", `${skillId} 已上传到远程仓库`, detail);
-        }
+        await Promise.all([refreshLocalWorkspace(), refresh(true)]);
       } catch (err) {
         skillPublishFeedback(skillId, err.publishResultUnknown ? "yellow" : "red", err.publishResultUnknown ? "发布结果待确认" : "保存共享库失败", String(err));
         setExecutorStatus(err.publishResultUnknown ? "unknown" : "failed", err.publishResultUnknown ? "发布结果待确认，请先刷新核对。" : "保存共享库失败，请查看执行输出。", err.publishResultUnknown ? "yellow" : "red");
@@ -12257,7 +12286,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     function bulkPublishCandidates(items) {
       return (Array.isArray(items) ? items : []).filter((item) => {
         const centralState = text((item.central || {}).state || "unpublished");
-        return centralState === "unpublished"
+        return centralState === "unpublished" && !pendingSkillPublications.has(item.skill_id)
           && effectiveSkillScope(item) !== "device-private"
           && !!macPublishSourcePath(item);
       });
@@ -13325,6 +13354,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillRowPublishPlan(item) {
+      if (pendingSkillPublications.has(item.skill_id)) return {allowed:false, reason:""};
       const publication = skillPublication(item);
       if (selectValue("skill-inventory-location-filter") !== "local") return {allowed:false, reason:""};
       if (effectiveSkillScope(item) === "device-private") return {allowed:false, reason:"设备私有不共享"};
@@ -13339,6 +13369,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillRowPublicationStatus(item) {
+      if (pendingSkillPublications.has(item.skill_id)) {
+        return '<div class="skill-row-publication" role="status"><small>远程仓库</small><strong class="skill-publication-state confirming">已上传 · 等待仓库确认</strong></div>';
+      }
       const publication = skillPublication(item);
       const labels = {published:"已发布", changed:"已发布 · 本机有差异", unpublished:"未发布", retired:"已废弃", unknown:"状态待确认"};
       const plan = skillRowPublishPlan(item);
@@ -14379,26 +14412,46 @@ DASHBOARD_HTML = r"""<!doctype html>
       `).join("");
     }
 
+    async function refreshDashboardInterval() {
+      if (pendingSkillPublications.size) {
+        reconcileSkillPublications(null, null);
+        if (checkingPendingPublications || activeSkillPublishId) return;
+        checkingPendingPublications = true;
+        try { await refresh(true); } finally { checkingPendingPublications = false; }
+        return;
+      }
+      if (currentDashboardTab === "skill-list") {
+        refreshLocalWorkspace({ quiet: true });
+      } else {
+        refresh(false);
+      }
+    }
+
     async function refresh(force) {
+      const request = ++latestSummaryRequest;
       try {
         const endpoint = force ? `/api/summary?refresh=1&_=${Date.now()}` : `/api/summary?_=${Date.now()}`;
         const response = await fetch(endpoint, { cache: "no-store" });
         const status = await response.json();
+        if (request !== latestSummaryRequest) return;
         if (!response.ok) throw new Error(status.error || `HTTP ${response.status}`);
         const inventory = (status.dashboard || {}).skill_inventory;
         if (status.error && (!inventory || !Array.isArray(inventory.items))) throw new Error(status.error);
-        render(status);
         const cache = status.summary_cache || (status.dashboard || {}).summary_cache || {};
+        if (!status.error && cache.state !== "stale") {
+          reconcileSkillPublications(inventory, (status.remote_snapshot || {}).snapshot_id);
+        }
+        render(status);
         if (!force && cache.state === "stale") {
           $("updated").textContent = "显示最近上报 · 正在后台更新";
         }
-        return true;
       } catch (error) {
+        if (request !== latestSummaryRequest) return;
+        reconcileSkillPublications(null, null);
         $("error").textContent = "暂时无法读取最新 Skill 状态，已保留现有结果。请稍后刷新。";
         $("error").title = error.message;
         $("error").style.display = "block";
         $("updated").textContent = "暂未更新";
-        return false;
       }
     }
 
@@ -14424,13 +14477,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     selectDashboardTab("skill-list");
     renderSkillDimensions([]);
     refresh(false);
-    setInterval(() => {
-      if (currentDashboardTab === "skill-list") {
-        refreshLocalWorkspace({ quiet: true });
-      } else {
-        refresh(false);
-      }
-    }, 30000);
+    setInterval(refreshDashboardInterval, 30000);
   </script>
 </body>
 </html>

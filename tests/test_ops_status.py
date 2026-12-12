@@ -407,7 +407,9 @@ console.log('scope, overlapping locations, tool-location relation, current-devic
 const assert = require('node:assert/strict');
 const fields = {error:{textContent:'',style:{}},updated:{textContent:'last successful read'}};
 const $ = (id) => fields[id];
-let mode = 'error', rendered = 0, forced = 0;
+let mode = 'error', rendered = 0, forced = 0, latestSummaryRequest = 0;
+const checks = [];
+const reconcileSkillPublications = (inventory) => checks.push(inventory);
 function render(status) { rendered++; }
 async function fetch(url) {
   if (url.includes('refresh=1')) forced++;
@@ -423,6 +425,7 @@ async function fetch(url) {
   assert.equal(rendered,1);
   assert.equal(forced,0); // The server's existing background refresh keeps the request bounded.
   assert.equal(fields.updated.textContent.includes('最近上报'),true);
+  assert.deepEqual(checks,[null]); // Stale inventory cannot confirm an upload.
 })().catch(error => { console.error(error); process.exitCode=1; });
 """
         done = subprocess.run([shutil.which("node"), "-e", DASHBOARD_HTML[start:end] + script], capture_output=True, text=True)
