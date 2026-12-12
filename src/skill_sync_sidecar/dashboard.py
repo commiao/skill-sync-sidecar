@@ -6873,7 +6873,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               <option value="all">全部状态</option>
               <option value="published">已发布</option>
               <option value="unpublished">未发布</option>
-              <option value="changed">已发布 · 本机有差异</option>
+              <option value="changed" selected>已发布 · 本机有差异</option>
               <option value="deprecated">已废弃</option>
               <option value="unknown">状态待确认</option>
             </select>
@@ -6922,8 +6922,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         </div>
         <div hidden>
           <select id="skill-inventory-location-filter" aria-label="分布位置" hidden>
-            <option value="repository" selected>仓库</option>
-            <option value="local">当前设备本地</option>
+            <option value="repository">仓库</option>
+            <option value="local" selected>当前设备本地</option>
             <option value="other">其他设备本地</option>
           </select>
           <select id="skill-inventory-scope-filter" aria-label="Skill 范围" hidden>
@@ -7325,7 +7325,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     let activeToolIconAction = false;
     let lastLocalSkillAnalysis = null;
     let currentSkillInventoryModel = null;
-    let currentSkillManagementTab = "repository";
+    let currentSkillManagementTab = "local";
     const skillManagementTabFilters = {};
     const SKILL_TAB_FILTER_IDS = ["search", "sort", "central-filter", "scope-filter", "ownership-filter", "project-filter", "tool-filter", "device-filter", "sync-filter"];
     let currentSkillInventoryTriage = "all";
@@ -12803,7 +12803,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       skillManagementTabFilters[currentSkillManagementTab] = Object.fromEntries(SKILL_TAB_FILTER_IDS.map((key) => [key, ($( "skill-inventory-" + key) || {}).value || ""]));
       currentSkillManagementTab = tab;
       $("skill-inventory-location-filter").value = tab;
-      const saved = skillManagementTabFilters[tab] || {};
+      const saved = skillManagementTabFilters[tab] || (tab === "local" ? {"central-filter":"changed"} : {});
       // Build options before restoring a saved project from another tab.
       renderSkillDimensions((currentSkillInventoryModel || {}).items || []);
       SKILL_TAB_FILTER_IDS.forEach((key) => {
@@ -13231,7 +13231,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       $("skill-inventory-project-filter").value = "all";
       $("skill-inventory-sort").value = "name";
       $("skill-inventory-search").value = "";
-      $("skill-inventory-central-filter").value = "all";
+      $("skill-inventory-central-filter").value = currentSkillManagementTab === "local" ? "changed" : "all";
       $("skill-inventory-scope-filter").value = "all";
       $("skill-inventory-tool-filter").value = "all";
       const deviceFilter = $("skill-inventory-device-filter");
