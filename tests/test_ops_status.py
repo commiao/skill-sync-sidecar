@@ -282,7 +282,7 @@ query='';assert.equal(JSON.stringify(selfItems),selfBefore);
             self.assertEqual(_load_skill_ownership_catalog(path)["entries"], [])
 
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
+        names = ["inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillPublication", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -304,6 +304,13 @@ const items = [
  {skill_id:'mixed', scope:'global', central:{state:'published', targets:['codex']}, installations:[{device_id:'mac', tool_id:'cursor'}, {device_id:'oc-vps', tool_id:'openclaw'}]},
  {skill_id:'unreported', scope:'unclassified', central:{state:'unpublished'}, installations:[]}
 ];
+const differing = {skill_id:'changed', central:{state:'published',content_hash:'repo'}, installations:[{device_id:'mac',tool_id:'cursor',content_hash:'local'}]};
+const states = [...items,differing,{skill_id:'unknown'},{skill_id:'retired',central:{state:'deprecated'}}];
+assert.deepEqual(filter(states,{central:'published'}), ['repo','mixed','changed']);
+assert.deepEqual(filter(states,{central:'changed'}), ['changed']);
+assert.deepEqual(filter(states,{central:'unpublished',location:'local'}), ['local']);
+assert.deepEqual(filter(states,{central:'unknown'}), ['unknown']);
+assert.deepEqual(filter(states,{central:'deprecated'}), ['retired']);
 const before = JSON.stringify(items);
 assert.deepEqual(filter(items, {scope:'project'}), ['local']);
 assert.deepEqual(filter(items, {scope:'device-private'}), ['remote']);
@@ -1753,11 +1760,11 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertIn("openLocalSkillInventory", DASHBOARD_HTML)
             self.assertIn("localWorkspaceToolInventoryId", DASHBOARD_HTML)
             self.assertIn("Skill 清单", DASHBOARD_HTML)
-            self.assertIn("已在共享库", DASHBOARD_HTML)
+            self.assertIn('<option value="published">已发布</option>', DASHBOARD_HTML)
             self.assertIn("id=\"skill-inventory-list-panel\"", DASHBOARD_HTML)
             self.assertIn("查看 skill 列表和安装勾选", DASHBOARD_HTML)
             self.assertIn("openSkillInventoryListPanel", DASHBOARD_HTML)
-            self.assertIn("aria-label=\"共享库状态\"", DASHBOARD_HTML)
+            self.assertIn("aria-label=\"发布状态\"", DASHBOARD_HTML)
             self.assertIn("id=\"skill-inventory-list\"", DASHBOARD_HTML)
             self.assertIn("id=\"skill-inventory-active-view\"", DASHBOARD_HTML)
             self.assertIn("skill-inventory-active-view", DASHBOARD_HTML)

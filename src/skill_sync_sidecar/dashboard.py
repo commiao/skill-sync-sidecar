@@ -6862,6 +6862,18 @@ DASHBOARD_HTML = r"""<!doctype html>
             <legend>Skill 归属</legend>
             <div id="skill-ownership-options" class="skill-dimension-options" role="group" aria-label="Skill 归属分类"></div>
           </fieldset>
+          <fieldset class="skill-dimension" data-dimension="central">
+            <legend>发布状态</legend>
+            <div id="skill-publication-options" class="skill-dimension-options" role="group" aria-label="发布状态"></div>
+            <select id="skill-inventory-central-filter" aria-label="发布状态" hidden>
+              <option value="all">全部状态</option>
+              <option value="published">已发布</option>
+              <option value="unpublished">未发布</option>
+              <option value="changed">已发布 · 本机有差异</option>
+              <option value="deprecated">已废弃</option>
+              <option value="unknown">状态待确认</option>
+            </select>
+          </fieldset>
           <fieldset class="skill-dimension" data-dimension="project">
             <legend>所属项目</legend>
             <select id="skill-inventory-project-filter" aria-label="所属项目"><option value="all">全部项目</option></select>
@@ -6881,12 +6893,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           </select>
           <button id="skill-inventory-reset" type="button">重置筛选</button>
           <details class="skill-extra-filters"><summary>更多筛选</summary><div class="skill-extra-filter-options">
-          <select id="skill-inventory-central-filter" aria-label="共享库状态">
-            <option value="all">全部状态</option>
-            <option value="published">已在共享库</option>
-            <option value="unpublished">未在共享库</option>
-            <option value="deprecated">已废弃</option>
-          </select>
+
           <select id="skill-inventory-location-filter" aria-label="分布位置" hidden>
             <option value="repository" selected>仓库</option>
             <option value="local">当前设备本地</option>
@@ -12727,7 +12734,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function selectSkillDimension(dimension, value) {
-      const ids = { scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", ownership: "skill-inventory-ownership-filter", tool: "skill-inventory-tool-filter" };
+      const ids = { central: "skill-inventory-central-filter", scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", ownership: "skill-inventory-ownership-filter", tool: "skill-inventory-tool-filter" };
       const control = $(ids[dimension]);
       if (!control) return;
       control.value = value;
@@ -12756,6 +12763,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       scope.innerHTML = scopes.map(([id, label, detail]) => skillDimensionButton("scope", id, label, detail, count("scope", id), filters.scope)).join("");
       const owners = [["all", "全部归属"], ["self", "自研"], ["third-party", "三方"], ["unknown", "待确认"]];
       ownership.innerHTML = owners.map(([id,label]) => skillDimensionButton("ownership",id,label,"",count("ownership",id),filters.ownership)).join("");
+      const publicationOptions = $("skill-inventory-central-filter").options;
+      $("skill-publication-options").innerHTML = Array.from(publicationOptions, ({value, label}) =>
+        skillDimensionButton("central", value, label, "", count("central", value), filters.central)
+      ).join("");
       const projectControl = $("skill-inventory-project-filter");
       const projectItems = items.filter((item) => skillInventoryPresence(item)[filters.location]);
       const projects = new Map();
@@ -13060,7 +13071,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (filters.quick === "publishable" && unpublishedTriageKind(item) !== "publishable") return false;
         if (filters.quick === "pending" && Number(item.pending || 0) <= 0) return false;
         if (filters.triage !== "all" && unpublishedTriageKind(item) !== filters.triage) return false;
-        if (filters.central !== "all" && centralState !== filters.central) return false;
+        if (filters.central !== "all") {
+          const kind = skillPublication(item).kind;
+          const match = filters.central === "published" ? ["published", "changed"].includes(kind)
+            : kind === (filters.central === "deprecated" ? "retired" : filters.central);
+          if (!match) return false;
+        }
         if (filters.scope !== "all" && effectiveSkillScope(item) !== filters.scope) return false;
         if (filters.ownership && filters.ownership !== "all" && skillOwnership(item, location).id !== filters.ownership) return false;
         if (filters.project && filters.project !== "all") {
