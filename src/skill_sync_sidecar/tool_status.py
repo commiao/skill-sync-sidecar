@@ -170,11 +170,12 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
         storage = None
         if observed_root and observed_root.resolve() == canonical:
             storage = "canonical"
-        elif (observed_root in managed and observed.parent == observed_root
-              and observed.name == record.skill_id and record.scope == "global"):
-            if observed.is_symlink() or observed_root.is_symlink():
+        elif observed_root == Path.home() / ".cursor" / "skills-cursor":
+            storage = "cursor_builtin"
+        elif observed_root in managed and record.scope == "global":
+            if observed != observed.resolve():
                 storage = "canonical_link" if canonical in observed.resolve().parents else "external_link"
-            else:
+            elif observed.parent == observed_root and observed.name == record.skill_id:
                 storage = "tool_copy"
         items.append(
             {
