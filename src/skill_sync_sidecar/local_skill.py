@@ -527,6 +527,12 @@ def _install_target(analysis: dict, item: dict, install_id: str) -> dict:
     try:
         copy_tree_writable(source, temp, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
         (temp / "manifest.json").write_text(json.dumps(analysis["manifest"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if os.name == "posix" and item["tool_id"] != "sidecar" and analysis["scope"] == "global":
+            from .fanout import link_source_for_install
+            link = link_source_for_install(target, temp)
+            if link:
+                _remove_path(temp)
+                temp.symlink_to(link, target_is_directory=True)
         had_existing = target.exists()
         if had_existing:
             backup.parent.mkdir(parents=True, exist_ok=True)

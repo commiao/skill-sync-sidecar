@@ -3,7 +3,7 @@
 写入方式按工具配置：
 - link：工具目录里放一个指向正本技能目录的软链。「指向正本的软链」就是 sidecar
   管的标志，不需要台账；正本更新各工具即时生效；正本删掉后清理失效链接。
-- copy：复制一份实体目录（Cursor、豆包、WorkBuddy 在验证能加载软链之前用这个）。复制品是不是
+- copy：复制一份实体目录（仅对显式要求复制的工具启用）。复制品是不是
   sidecar 装的，只能靠台账（状态目录里的 fanout/<tool>.json）判断。
 
 不碰的东西：正本以外来源的技能、指向其他管理者（如 ~/.agents/skills）的软链、
@@ -41,12 +41,11 @@ class FanoutTool:
 DEFAULT_TOOLS: Sequence[FanoutTool] = (
     FanoutTool("codex", HOME / ".codex" / "skills", "link", frozenset({"codex"})),
     # 用户技能目录；~/.cursor/skills-cursor 是 Cursor 自己的内置区，不写
-    FanoutTool("cursor", HOME / ".cursor" / "skills", "copy", frozenset({"cursor"})),
+    FanoutTool("cursor", HOME / ".cursor" / "skills", "link", frozenset({"cursor"})),
     FanoutTool("claude-code", HOME / ".claude" / "skills", "link", frozenset({"claude-code", "claude"})),
     FanoutTool("qoder", HOME / ".qoder" / "skills", "link", frozenset({"qoder"})),
-    # 豆包与 WorkBuddy 的软链加载未验证，先用带台账的实体副本。
-    FanoutTool("doubao", HOME / "Doubao" / "skills", "copy", frozenset({"doubao"})),
-    FanoutTool("workbuddy", HOME / ".workbuddy" / "skills", "copy", frozenset({"workbuddy"})),
+    FanoutTool("doubao", HOME / "Doubao" / "skills", "link", frozenset({"doubao"})),
+    FanoutTool("workbuddy", HOME / ".workbuddy" / "skills", "link", frozenset({"workbuddy"})),
     FanoutTool("deepseek-harness", HOME / ".dsh" / "skills", "link", frozenset({"deepseek-harness", "deepseek"})),
     # 过渡期：cc-switch 不再是正本后仍有工具软链到它的目录，扇出让它继续收到更新
     FanoutTool("cc-switch", LEGACY_LOCAL_ROOT, "link", frozenset({"cc-switch"})),
@@ -81,6 +80,21 @@ def configured_tools(config_path: Optional[Path] = None) -> List[FanoutTool]:
             raise ConfigError(f"sidecar config fanout.tools.{tool.tool_id}.mode must be link or copy")
         tools.append(FanoutTool(tool.tool_id, tool.root, mode, tool.aliases))
     return tools
+
+
+def link_source_for_install(target: Path, source: Path) -> Optional[Path]:
+    """Reuse the same package on manual install, even outside manifest fanout targets."""
+    from .config import configured_local_root
+
+    if not any(t.root == target.parent and t.mode == "link" for t in configured_tools()):
+        return None
+    root = configured_local_root().expanduser().resolve()
+    canonical = root / target.name
+    if target.parent.resolve() == root or not (canonical / "SKILL.md").is_file():
+        return None
+    if canonical.is_symlink() or _hash_of(canonical) != _hash_of(source):
+        raise ConfigError("本机正本与待安装版本不同，请先同步并核对版本")
+    return canonical
 
 
 def ledger_path(tool_id: str) -> Path:

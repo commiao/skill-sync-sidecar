@@ -53,6 +53,18 @@ const outdated={...verified,central:{...verified.central,content_hash:'outdated'
 assert.ok(skillRowPublicationStatus(outdated).includes('远程与最新版不同'));
 assert.equal(skillRowPublishPlan(outdated).sourcePath,'/cursor');
 assert.equal(skillRowPublishPlan({...outdated,installations:[verified.installations[1]]}).allowed,false);
+const historical={...outdated,installations:[
+ {...verified.installations[0],storage:'tool_copy'},
+ {...verified.installations[1],tool_id:'sidecar',storage:'canonical'},
+ {...verified.installations[1],tool_id:'qoder',storage:'external_link'}]};
+assert.ok(skillRowPublicationStatus(historical).includes('仓库外历史实体副本：cursor'));
+assert.ok(skillRowPublicationStatus(historical).includes('其他来源软链：qoder'));
+assert.ok(skillRowPublishPlan(historical).unify);
+assert.equal(skillRowPublishPlan(historical).sourcePath,'/cursor');
+assert.equal(skillRowPublishPlan(historical).localOnly,false);
+assert.ok(skillRowPublishPlan({...historical,central:verified.central}).localOnly);
+assert.ok(!skillRowPublishPlan({...historical,central:changed.central}).allowed);
+assert.ok(!skillRowPublishPlan({...historical,scope:'device-private'}).allowed);
 const otherSource={...verified,central:{...verified.central,provenance:{repository:'other'}}};
 assert.ok(skillRowPublicationStatus(otherSource).includes('最新版待核实'));
 const published={...mixed,installations:[packaged]};

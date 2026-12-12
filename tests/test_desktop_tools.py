@@ -53,7 +53,7 @@ class DesktopToolTests(unittest.TestCase):
                 self.assertEqual(adapter.roots, [root])
                 self.assertEqual(status[2], (root,))
                 self.assertEqual(fanout.root, root)
-                self.assertEqual(fanout.mode, "copy")
+                self.assertEqual(fanout.mode, "link")
                 self.assertEqual(GLOBAL_TOOL_TARGETS[f"{tool_id}-global"]["default_root"], root)
                 self.assertIn(f"{tool_id}-global", cli.TOOL_GLOBAL_TARGETS)
 
@@ -104,7 +104,7 @@ class DesktopToolTests(unittest.TestCase):
                 canonical = root / "canonical"
                 target = root / "tool"
                 target.mkdir()
-                tool = replace(next(t for t in DEFAULT_TOOLS if t.tool_id == tool_id), root=target)
+                tool = replace(next(t for t in DEFAULT_TOOLS if t.tool_id == tool_id), root=target, mode="copy")
                 write_skill(canonical, "demo", targets=[tool_id])
                 write_skill(canonical, "undeclared")
                 def run():

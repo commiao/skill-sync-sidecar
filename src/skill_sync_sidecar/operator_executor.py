@@ -985,6 +985,18 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     )
                     self._send_json(200, result)
                     return
+                if path in {"/api/local-skill/unify-dry-run", "/api/local-skill/unify"}:
+                    from .unify import unify_local_skill
+                    yes = path.endswith("/unify")
+                    if not isinstance(payload, dict) or (yes and payload.get("confirm") != "UNIFY"):
+                        raise OperatorExecutorError("confirm must be UNIFY")
+                    if yes and not allow_local_writes:
+                        raise OperatorExecutorError("local writes are disabled")
+                    with _tool_publish_lock:
+                        remote, prefix = _local_publish_remote()
+                        result = unify_local_skill(payload, remote, prefix, yes=yes, allow_publish=allow_publish)
+                    self._send_json(200, result)
+                    return
                 if path == "/api/local-skill/publish-dry-run":
                     result = publish_selected_tool_skill(_payload_path(payload))
                     self._send_json(200, result)

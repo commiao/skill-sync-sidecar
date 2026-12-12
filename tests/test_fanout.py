@@ -190,10 +190,10 @@ class FanoutConfigTest(unittest.TestCase):
             self.assertNotIn("qoder", tools)
             self.assertEqual(tools["codex"].mode, "link")
 
-    def test_defaults_put_cursor_on_copy(self):
+    def test_defaults_use_links_for_all_tools(self):
         with TemporaryDirectory() as tmp:
             tools = {t.tool_id: t for t in configured_tools(Path(tmp) / "missing.json")}
-            self.assertEqual(tools["cursor"].mode, "copy")
+            self.assertEqual({tool.mode for tool in tools.values()}, {"link"})
             self.assertEqual(tools["cursor"].root, Path.home() / ".cursor" / "skills")
 
     def test_bad_mode_is_an_error(self):
