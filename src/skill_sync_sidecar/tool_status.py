@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Iterable, Mapping, Optional
 
-from .config import sidecar_skills_root
+from .config import configured_local_root, sidecar_skills_root
 from .local_skill import publication_content_hash
 from .model import SkillRecord
 from .release_versions import release_version
@@ -158,13 +158,27 @@ def _device_name(peer_id: str) -> str:
 
 def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional[Path] = None) -> list[dict]:
     items: list[dict] = []
+    from .local_skill import DEFAULT_LOCAL_TOOL_TARGETS
+
+    canonical = configured_local_root().expanduser().resolve()
+    managed = {tool.root for tool in DEFAULT_LOCAL_TOOL_TARGETS}
     for record in records:
         skill = record.to_dict()
         publish_hash = publication_content_hash(record)
         release = release_version(record, publish_hash, Path.home() / ".local/share")
         observed = Path(skill.get("skill_md") or (str(skill.get("path")) + "/SKILL.md")).expanduser().absolute().parent
+        storage = None
+        if observed_root and observed_root.resolve() == canonical:
+            storage = "canonical"
+        elif (observed_root in managed and observed.parent == observed_root
+              and observed.name == record.skill_id and record.scope == "global"):
+            if observed.is_symlink() or observed_root.is_symlink():
+                storage = "canonical_link" if canonical in observed.resolve().parents else "external_link"
+            else:
+                storage = "tool_copy"
         items.append(
             {
+                "storage": storage,
                 "skill_id": skill.get("skill_id"),
                 "name": skill.get("name"),
                 "description": skill.get("description"),

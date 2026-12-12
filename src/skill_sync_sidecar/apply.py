@@ -353,7 +353,14 @@ def _apply_item(item: Dict[str, object], apply_id: str) -> Dict[str, object]:
     temp_target = target.parent / f".{target.name}.skill-sync-tmp-{apply_id}"
     if temp_target.exists():
         raise ApplyError(f"temporary target already exists: {temp_target}")
-    _copy_path(source, temp_target)
+    link = None
+    if os.name == "posix" and item.get("scope") == "global":
+        from .fanout import link_source_for_install
+        link = link_source_for_install(target, source)
+    if link:
+        temp_target.symlink_to(link, target_is_directory=True)
+    else:
+        _copy_path(source, temp_target)
 
     had_existing = target.exists()
     backup_written = False

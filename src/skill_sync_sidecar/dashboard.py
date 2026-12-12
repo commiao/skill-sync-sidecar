@@ -1710,6 +1710,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "path": skill.get("path"),
                         "content_hash": skill.get("content_hash"),
                         "publish_content_hash": skill.get("publish_content_hash"),
+                        "storage": skill.get("storage"),
                         "release_version": skill.get("release_version"),
                         "risk_level": skill.get("risk_level"),
                         "is_symlink": skill.get("is_symlink", False),
@@ -6560,7 +6561,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-publication-state.changed, .skill-publication-state.unpublished { color:#a17020; }
     .skill-publication-state.retired { color:#a66a68; }
     .skill-row-version { color:#8693a3; font-size:11px; }
-    .skill-row-status .inventory-publish-button { padding:5px 9px; border-color:#c6daf8; background:#f2f7ff; color:#3677cd; font-size:11px; white-space:nowrap; }
+    .skill-row-status .inventory-publish-button { padding:5px 9px; border-color:#c6daf8; background:#f2f7ff; color:#3677cd; font-size:11px; white-space:normal; }
     .skill-row-status .inventory-publish-button:disabled { border-color:#e2e7ee; background:#f7f9fc; color:#98a2b1; }
     .skill-row-publish-note { color:#8d97a5; font-size:11px; }
     .skill-tool-coverage { display:flex; align-items:flex-start; gap:16px; overflow-x:auto; padding-bottom:6px; min-width:0; max-width:100%; }
@@ -9988,14 +9989,14 @@ DASHBOARD_HTML = r"""<!doctype html>
           button,
           !available
             ? "等待本机助手"
-            : (!executorAllowPublish ? "开启发布权限" : (button.dataset.publishLabel || "发布到仓库")),
+            : (!executorAllowPublish && button.dataset.localOnly !== "true" ? "开启发布权限" : (button.dataset.publishLabel || "发布到仓库")),
           "",
         );
         button.disabled = !available || !button.dataset.sourcePath || Boolean(activeSkillPublishId);
         if (button.dataset.skillId === activeSkillPublishId) setButtonLabel(button, "处理中…", "");
         button.title = !available
           ? "本机助手未在线"
-          : (!executorAllowPublish
+          : button.dataset.localOnly === "true" ? "备份实体副本后切换软链，不上传" : (!executorAllowPublish
             ? "保存权限未开启；点击查看开启方法"
             : "先检查，再确认，把这个本机 Skill 发布到远程仓库");
       });
@@ -11207,15 +11208,51 @@ DASHBOARD_HTML = r"""<!doctype html>
         return payload;
       } catch (err) {
         if (controller.signal.aborted || err.name === "AbortError") {
-          const error = new Error(endpoint.endsWith("publish-dry-run")
+          const error = new Error(endpoint.endsWith("-dry-run")
             ? "发布检查超时，没有提交上传；请稍后重试。"
             : "发布请求超时，执行端可能仍在处理，结果尚未确认；请先刷新核对仓库，避免重复发布。");
-          error.publishResultUnknown = !endpoint.endsWith("publish-dry-run");
+          error.publishResultUnknown = !endpoint.endsWith("-dry-run");
           throw error;
         }
         throw err;
       } finally { clearTimeout(timer); }
     }
+
+    async function unifyInventorySkill(item, plan) {
+      const id = item.skill_id;
+      if (activeSkillPublishId || pendingSkillPublications.has(id)) return;
+      if (!executorAvailable || !executorAllowLocalWrites || (!plan.localOnly && !executorAllowPublish)) {
+        skillPublishFeedback(id,"yellow","请检查本机助手权限",plan.localOnly ? "需要本机写入权限" : "需要本机写入和发布权限");
+        return;
+      }
+      const request = {skill_id:id, path:plan.sourcePath, digest:plan.digest, remote_hash:item.central.content_hash};
+      activeSkillPublishId = id;
+      setExecutorButtons(false);
+      try {
+        const preview = await fetchSkillPublishResult("/api/local-skill/unify-dry-run",request);
+        const changes = [`最新版来源：${plan.sourcePath}`];
+        if (preview.upload) changes.push("更新远程仓库并核实发布包。");
+        if (preview.update_local) changes.push("将此版本设为本机正本，备份已有正本。");
+        if (preview.copies.length) changes.push(`备份并替换以下工具的实体目录，含独立修改，改为软链：${preview.copies.join("、")}`);
+        if (!await confirmSkillWrite({word:"UNIFY",confirmLabel:"确认统一",title:`统一 ${id} 的版本`,
+          will:changes,willNot:["不改动其他设备、项目目录和插件来源。",...(preview.upload ? [] : ["不上传文件。"])]})) return;
+        skillPublishFeedback(id,"yellow",preview.upload ? "正在上传 · 等待仓库确认" : "正在统一本机副本","确认仓库内容后切换软链。");
+        const result = await fetchSkillPublishResult("/api/local-skill/unify",{...request,revision:preview.revision,confirm:"UNIFY"});
+        if (result.upload) {
+          pendingSkillPublications.set(id,{snapshotId:result.snapshot_id,digest:plan.digest,at:Date.now()});
+          savePendingSkillPublications();
+        }
+        skillPublishFeedback(id,"green","本机已统一",`已切换 ${result.copies.length} 个工具。备份：${result.backup_path}`);
+        await refreshLocalWorkspace();
+        await refresh(true);
+      } catch (err) {
+        skillPublishFeedback(id,"yellow","请核对统一结果",err.message);
+      } finally {
+        activeSkillPublishId="";
+        setExecutorButtons(executorAvailable);
+      }
+    }
+
 
     async function publishInventorySkill(button) {
       const skillId = button.dataset.skillId || "";
@@ -11231,10 +11268,11 @@ DASHBOARD_HTML = r"""<!doctype html>
         return;
       }
       const plan = skillRowPublishPlan(item);
-      if (!plan.allowed || plan.sourcePath !== sourcePath) {
+      if (!plan.allowed || plan.sourcePath !== sourcePath || Boolean(plan.unify) !== (button.dataset.unify === "true")) {
         skillPublishFeedback(skillId, "yellow", "发布来源已变化", "已保留当前内容，请刷新列表后重新选择，没有执行发布。");
         return;
       }
+      if (plan.unify) return unifyInventorySkill(item,plan);
       if (!executorAvailable) {
         skillPublishFeedback(skillId, "yellow", "本机助手未连接", `请先让${currentClientHelperName()}在线。`);
         setExecutorStatus("not ready", "本机助手未在线，不能执行保存检查。", "yellow");
@@ -12790,6 +12828,15 @@ DASHBOARD_HTML = r"""<!doctype html>
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
       const matching = local.filter(matches);
+      const canonical = local.find(pair => pair.tool_id === "sidecar" && pair.storage === "canonical");
+      const copies = local.filter(pair => pair.storage === "tool_copy");
+      const outside = local.filter(pair => pair.storage === "external_link");
+      const namesOf = pairs => [...new Set(pairs.map(pair=>pair.tool_name || pair.tool_id))].join("、");
+      const storage = copies.length ? "仓库外历史实体副本：" + namesOf(copies)
+        : local.length && local.every(pair => ["canonical","canonical_link","external_link"].includes(pair.storage)) ? "未发现工具历史实体副本" : "工具副本位置待核实";
+      const storageDetail = different.length || copies.length || (canonical && digest && !matches(canonical))
+        ? storage + (outside.length ? "；其他来源软链：" + namesOf(outside) : "") : "";
+
       const repository = (central.provenance || {}).repository;
       const references = pairs => pairs.map(pair => pair.release_version).filter(ref =>
         ref && typeof ref.commit === "string" && ref.commit && ref.content_hash && repository && ref.repository === repository);
@@ -12811,12 +12858,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         // A known release can only be published from a matching package.
         const sources = different.filter(pair => pair.publish_content_hash === release.content_hash);
         return {kind:different.length ? "changed" : "published", label:latest ? "远程已是最新版" : "远程与最新版不同",
-          detail, release, latest, different:sources};
+          detail, release, latest, different:sources, copies, canonical, storageDetail};
       }
       if (different.length) {
         const names = (pairs) => [...new Set(pairs.map((pair) => pair.tool_name || pair.tool_id))].join("、");
         const detail = [matching.length && `一致：${names(matching)}`, `有差异：${names(different)}`].filter(Boolean).join("；");
-        return {kind:"changed", label:"已发布 · 本机有差异", detail, different};
+        return {kind:"changed", label:"已发布 · 本机有差异", detail, different, copies, canonical, storageDetail};
       }
       const same = local.length > 0 && matching.length === local.length;
       return {kind:"published", label:same ? "已发布 · 版本一致" : "已发布到仓库", detail:same ? "本机各工具发布内容与仓库一致" : "已确认仓库记录，版本摘要不完整"};
@@ -13324,6 +13371,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               path: skill.path,
               content_hash: skill.content_hash,
               publish_content_hash: skill.publish_content_hash,
+              storage: skill.storage || "unknown",
               release_version: skill.release_version,
               risk_level: skill.risk_level,
               is_symlink: skill.is_symlink,
@@ -13383,6 +13431,21 @@ DASHBOARD_HTML = r"""<!doctype html>
       const publication = skillPublication(item);
       if (selectValue("skill-inventory-location-filter") !== "local") return {allowed:false, reason:""};
       if (effectiveSkillScope(item) === "device-private") return {allowed:false, reason:"设备私有不共享"};
+      if (effectiveSkillScope(item) === "global" && publication.copies) {
+        const {copies, canonical, release, latest} = publication;
+        // Only a matching release can establish which local directory is newer.
+        const verified = release && [canonical,...copies].find(pair => pair &&
+          pair.publish_content_hash === release.content_hash && pair.release_version?.commit === release.commit &&
+          pair.release_version?.repository === release.repository && pair.release_version?.copy_state === "current");
+        if (verified && (copies.length || !latest)) {
+          const label = latest ? "统一到本机正本并改用软链" : "更新本地与远程仓库并统一软链";
+          return {allowed:true,unify:true,localOnly:latest,digest:release.content_hash,sourcePath:verified.path,label,reason:""};
+        }
+        if ((copies.length || (canonical && !release && [canonical.content_hash,canonical.publish_content_hash].includes(item.central.content_hash))) && publication.kind === "changed") {
+          return {allowed:false,reason:"版本来源待核实，暂不覆盖仓库"};
+        }
+      }
+
       if (!["unpublished", "changed"].includes(publication.kind)) return {allowed:false, reason:""};
       if (publication.release && (publication.latest || !publication.different.length)) return {allowed:false, reason:""};
       // An update must use a genuinely different local copy, not an unchanged preferred tool.
@@ -13401,14 +13464,15 @@ DASHBOARD_HTML = r"""<!doctype html>
       const publication = skillPublication(item);
       const labels = {published:"已发布", changed:"已发布 · 本机有差异", unpublished:"未发布", retired:"已废弃", unknown:"状态待确认"};
       const plan = skillRowPublishPlan(item);
+      const storageNote = publication.storageDetail ? `<span class="skill-row-version">${escapeHtml(publication.storageDetail)}</span>` : "";
       const action = plan.allowed
-        ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(plan.sourcePath)}" data-publish-label="${escapeHtml(plan.label)}" onclick="publishInventorySkill(this)" disabled>${escapeHtml(plan.label)}</button>`
+        ? `<button type="button" class="inventory-publish-button" data-unify="${plan.unify ? "true" : "false"}" data-local-only="${plan.localOnly ? "true" : "false"}" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(plan.sourcePath)}" data-publish-label="${escapeHtml(plan.label)}" onclick="publishInventorySkill(this)" disabled>${escapeHtml(plan.label)}</button>`
         : (plan.reason ? `<span class="skill-row-publish-note">${escapeHtml(plan.reason)}</span>` : "");
       if (publication.release) {
         const version = publication.release.commit.slice(0, 8);
-        return `<div class="skill-row-publication" title="按项目正式发布版本 ${escapeHtml(version)} 核对"><small>远程仓库</small><strong class="skill-publication-state ${publication.latest ? "published" : "changed"}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span></div>${action}`;
+        return `<div class="skill-row-publication" title="按项目正式发布版本 ${escapeHtml(version)} 核对"><small>远程仓库</small><strong class="skill-publication-state ${publication.latest ? "published" : "changed"}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span>${storageNote}</div>${action}`;
       }
-      return `<div class="skill-row-publication" title="${escapeHtml(publication.detail)}"><small>远程仓库</small><strong class="skill-publication-state ${publication.kind}">${labels[publication.kind] || labels.unknown}</strong>${publication.kind === "changed" ? `<span class="skill-row-version">${escapeHtml(publication.detail)}</span>` : ""}${["published","changed"].includes(publication.kind) ? '<span class="skill-row-version">最新版待核实</span>' : ""}${publication.label === "已发布 · 版本一致" ? '<span class="skill-row-version">版本一致</span>' : ""}</div>${action}`;
+      return `<div class="skill-row-publication" title="${escapeHtml(publication.detail)}"><small>远程仓库</small><strong class="skill-publication-state ${publication.kind}">${labels[publication.kind] || labels.unknown}</strong>${publication.kind === "changed" ? `<span class="skill-row-version">${escapeHtml(publication.detail)}</span>` : ""}${["published","changed"].includes(publication.kind) ? '<span class="skill-row-version">最新版待核实</span>' : ""}${storageNote}${publication.label === "已发布 · 版本一致" ? '<span class="skill-row-version">版本一致</span>' : ""}</div>${action}`;
     }
 
     function renderSkillInventoryRow(item) {
