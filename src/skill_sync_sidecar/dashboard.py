@@ -12823,7 +12823,9 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (central.state === "deprecated") return {kind:"retired", label:"仓库已废弃", detail:"保留仓库记录，当前版本不可直接安装"};
       if (central.state === "unpublished") return {kind:"unpublished", label:"未发布到仓库", detail:"最近一次仓库清单中没有此 Skill"};
       if (central.state !== "published") return {kind:"unknown", label:"发布状态待确认", detail:"等待仓库上报"};
-      const local = skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()));
+      const installations = skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()));
+      const local = installations.filter(pair => pair.storage !== "cursor_builtin");
+      const builtinNote = local.length < installations.length ? "Cursor 内置同名 Skill，非历史副本" : "";
       const digest = central.content_hash;
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
@@ -12834,14 +12836,14 @@ DASHBOARD_HTML = r"""<!doctype html>
       const namesOf = pairs => [...new Set(pairs.map(pair=>pair.tool_name || pair.tool_id))].join("、");
       const storage = copies.length ? "仓库外历史实体副本：" + namesOf(copies)
         : local.length && local.every(pair => ["canonical","canonical_link","external_link"].includes(pair.storage)) ? "未发现工具历史实体副本" : "工具副本位置待核实";
-      const storageDetail = different.length || copies.length || (canonical && digest && !matches(canonical))
-        ? storage + (outside.length ? "；其他来源软链：" + namesOf(outside) : "") : "";
+      const storageDetail = [builtinNote, different.length || copies.length
+        ? storage + (outside.length ? "；其他来源软链：" + namesOf(outside) : "") : ""].filter(Boolean).join("；");
 
       const repository = (central.provenance || {}).repository;
       const references = pairs => pairs.map(pair => pair.release_version).filter(ref =>
         ref && typeof ref.commit === "string" && ref.commit && ref.content_hash && repository && ref.repository === repository);
       const here = references(local);
-      const refs = here.length ? here : references(skillInstallationPairs(item));
+      const refs = here.length ? here : references(skillInstallationPairs(item).filter(pair => pair.storage !== "cursor_builtin"));
       const release = refs[0];
       if (digest && release && refs.every(ref => ref.content_hash === release.content_hash && ref.commit === release.commit)) {
         const latest = digest === release.content_hash;
@@ -12866,7 +12868,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         return {kind:"changed", label:"已发布 · 本机有差异", detail, different, copies, canonical, storageDetail};
       }
       const same = local.length > 0 && matching.length === local.length;
-      return {kind:"published", label:same ? "已发布 · 版本一致" : "已发布到仓库", detail:same ? "本机各工具发布内容与仓库一致" : "已确认仓库记录，版本摘要不完整"};
+      return {kind:"published", storageDetail, label:same ? "已发布 · 版本一致" : "已发布到仓库", detail:same ? "本机各工具发布内容与仓库一致" : "已确认仓库记录，版本摘要不完整"};
     }
 
     function selectSkillManagementTab(tab) {
@@ -13384,6 +13386,9 @@ DASHBOARD_HTML = r"""<!doctype html>
               project_name: skill.project_name,
               project_id: skill.project_id,
           }).filter(([, value]) => value != null));
+          // User skills take priority over unrelated same-name Cursor built-ins.
+          if (existingIndex >= 0 && liveInstallation.storage === "cursor_builtin" &&
+              entry.installations[existingIndex].storage !== "cursor_builtin") return;
           if (existingIndex < 0) entry.installations.push(liveInstallation);
           else entry.installations[existingIndex] = {...entry.installations[existingIndex], ...liveInstallation};
           entry.name = entry.name || skill.name || skillId;
@@ -13449,7 +13454,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!["unpublished", "changed"].includes(publication.kind)) return {allowed:false, reason:""};
       if (publication.release && (publication.latest || !publication.different.length)) return {allowed:false, reason:""};
       // An update must use a genuinely different local copy, not an unchanged preferred tool.
-      const source = {...item, installations:publication.different || skillInstallationPairs(item)};
+      const source = {...item, installations:(publication.different || skillInstallationPairs(item)).filter(pair => pair.storage !== "cursor_builtin")};
+      if (!source.installations.length && skillInstallationPairs(item).some(pair => pair.storage === "cursor_builtin")) {
+        return {allowed:false, reason:"Cursor 内置 Skill"};
+      }
       const sourcePath = macPublishSourcePath(source);
       const selected = source.installations.find((pair) => pair.path === sourcePath && pair.device_id === currentClientId());
       const label = publication.kind === "changed" && selected
@@ -13615,7 +13623,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function macPublishSourcePath(item) {
       const installations = Array.isArray(item.installations) ? item.installations : [];
-      const local = installations.filter((installed) => text(installed.device_id) === currentClientId() && text(installed.path));
+      const local = installations.filter((installed) => installed.storage !== "cursor_builtin" && text(installed.device_id) === currentClientId() && text(installed.path));
       const order = ["cc-switch", "codex", "cursor", "claude-code", "qoder", "doubao", "workbuddy", "deepseek-harness", "skillshub"];
       for (const toolId of order) {
         const found = local.find((installed) => text(installed.tool_id) === toolId);
