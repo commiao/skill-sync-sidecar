@@ -344,7 +344,9 @@ The dashboard has three independent maintenance tabs: repository, current device
 and other devices. The current device is identified by the local executor, or
 its latest report when the executor is unavailable. Each tab retains its own
 filters during the page session; switching tabs clears selections and open row
-details. Reset clears filters within the active tab. Other-device rows expose
+details. Reset clears filters within the active tab. Scope, ownership, publication,
+project, tool, device and sync filters share one visible card with search, sorting
+and reset. Controls wrap within the same card on narrow screens. Other-device rows expose
 reported paths and tool coverage without local install/publish controls.
 
 Current-device rows distinguish repository presence from version equality:

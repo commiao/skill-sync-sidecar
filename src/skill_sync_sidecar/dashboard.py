@@ -6102,6 +6102,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       display: block;
       margin: 0 0 14px;
       padding: 0;
+      border: 0;
+      background: transparent;
     }
     .skills-toolbar-copy { display: none; }
     .skills-toolbar-copy strong { font-size: 13px; }
@@ -6141,8 +6143,6 @@ DASHBOARD_HTML = r"""<!doctype html>
       font: inherit;
       font-size: 12px;
     }
-    #skill-inventory-device-filter,
-    #skill-inventory-sync-filter { display: none; }
     #skill-inventory-reset { min-width: 52px; min-height: 38px; padding: 7px 10px; color: #667085; white-space: nowrap; }
     .skill-inventory-list-panel {
       overflow: visible;
@@ -6374,7 +6374,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skills-heading-row { min-height: 66px; }
     .skills-heading-actions button { white-space: nowrap; min-width: 88px; }
     .skills-sync-notice { position: absolute; right: 116px; top: 9px; width: auto; max-width: 48%; margin: 0; padding: 8px 11px; font-size: 12px; font-weight: 500; }
-    .skill-dimensions { background: #fff; border: 1px solid #e4e8ef; border-radius: 14px; padding: 0 16px; margin-bottom: 12px; }
+    .skill-dimensions { background: #fff; border: 1px solid #e4e8ef; border-radius: 14px; padding: 0 16px; margin-bottom: 0; }
     .skill-dimension { display: flex; min-width: 0; gap: 20px; align-items: center; border: 0; margin: 0; padding: 10px 0; }
     .skill-dimension + .skill-dimension { border-top: 1px solid #f0f2f5; }
     .skill-dimension legend { float: left; width: 76px; flex: 0 0 76px; padding: 0; font-size: 13px; font-weight: 700; color: #667085; }
@@ -6395,13 +6395,14 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-dimension[data-dimension="scope"] .skill-dimension-option small { font-size: 12px; }
     .skill-dimension[data-dimension="scope"] .skill-dimension-option strong { font-size: 14px; }
     .skill-dimensions-note { border-top: 1px solid #f0f2f5; margin: 0; padding: 8px 0; color: #8893a2; font-size: 11px; line-height: 1.6; }
-    .skill-more-tools summary, .skill-extra-filters summary { cursor: pointer; padding: 9px 11px; color: #667085; font-size: 12px; white-space: nowrap; }
+    .skill-filter-pair { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 280px; }
+    .skill-filter-pair > span { color: #667085; font-size: 12px; white-space: nowrap; }
+    .skill-dimensions select:not([hidden]) { height: 36px; max-width: 100%; padding: 0 28px 0 10px; border: 1px solid #d9e0e8; border-radius: 8px; background: #fff; color: #475467; font: inherit; font-size: 12px; }
+    .skill-filter-pair select { flex: 1; min-width: 0; width: 180px; }
+    .skill-dimension-toolbar { flex-wrap: wrap; border-top: 1px solid #f0f2f5; padding: 12px 0; }
+    .skill-more-tools summary { cursor: pointer; padding: 9px 11px; color: #667085; font-size: 12px; white-space: nowrap; }
     .skill-more-tools > div { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
     .skill-more-tools[open] { flex-basis: 100%; }
-    .skill-extra-filters { position: relative; }
-    .skill-extra-filter-options { position: absolute; z-index: 5; top: 100%; right: 0; display: grid; gap: 10px; min-width: 190px; background: #fff; padding: 14px; border: 1px solid #e4e8ef; border-radius: 10px; box-shadow: 0 8px 22px #172b4d16; }
-    .skill-extra-filter-options select { display: block !important; max-width: none; width: 100%; }
-    .skill-extra-filter-options select[hidden] { display: none !important; }
     .skill-location-badge { background: #f3f5f8; color: #667085; padding: 3px 7px; border-radius: 5px; font-size: 11px; }
     .skill-location-unreported { font-size: 11px; color: #929dad; }
     .skill-inventory-row { grid-template-columns: 18px 40px minmax(0, 1fr) 142px 320px; min-height: 98px; gap: 14px; padding: 16px; }
@@ -6453,6 +6454,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skill-dimension[data-dimension="scope"] .skill-dimension-option strong { font-size: 12px; }
       .skill-dimension[data-dimension="scope"] .skill-dimension-option small { display: none; }
       .skill-dimensions-note { font-size: 10px; line-height: 1.5; }
+      .skill-filter-pair { flex-basis: 100%; }
       .skill-search-field { min-width: 0; flex-basis: 100%; }
       .skill-inventory-row { grid-template-columns: 18px 32px minmax(0, 1fr) auto; padding: 12px; gap: 8px; }
       .skill-inventory-row-main { grid-column: 3 / 5; }
@@ -6883,17 +6885,40 @@ DASHBOARD_HTML = r"""<!doctype html>
             <legend>工具</legend>
             <div id="skill-tool-options" class="skill-dimension-options" role="group" aria-label="工具分类"></div>
           </fieldset>
+          <fieldset class="skill-dimension" data-dimension="device-sync">
+            <legend>设备与同步</legend>
+            <div class="skill-dimension-options">
+              <label class="skill-filter-pair"><span>设备</span>
+                <select id="skill-inventory-device-filter" aria-label="设备筛选">
+                  <option value="all">全部设备</option>
+                  <option value="mac">本机设备</option>
+                  <option value="oc-vps">OpenClaw (oc-vps)</option>
+                  <option value="openclaw">OpenClaw (openclaw)</option>
+                  <option value="windows">Windows 设备</option>
+                  <option value="gateway">NAS Gateway</option>
+                  <option value="none">当前未在任何设备安装</option>
+                </select>
+              </label>
+              <label class="skill-filter-pair"><span>同步状态</span>
+                <select id="skill-inventory-sync-filter" aria-label="同步状态">
+                  <option value="all">全部同步状态</option>
+                  <option value="pending">只看待处理</option>
+                  <option value="clean">只看正常</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
+          <div class="skill-inventory-filters skill-dimension-toolbar" aria-label="Skill 清单筛选">
+            <label class="skill-search-field"><span aria-hidden="true">⌕</span><input id="skill-inventory-search" type="search" placeholder="搜索 Skills…"></label>
+            <select id="skill-inventory-sort" aria-label="列表排序">
+              <option value="name">名称 A–Z</option>
+              <option value="pending">待处理优先</option>
+            </select>
+            <button id="skill-inventory-reset" type="button">重置筛选</button>
+          </div>
           <p class="skill-dimensions-note">同一 Skill 可出现在多个页签 · 绿色为安装记录，蓝色为仓库适用声明 · 按明确声明或已核实来源识别归属，证据不足时待确认</p>
         </div>
-        <div class="skill-inventory-filters" aria-label="Skill 清单筛选">
-          <label class="skill-search-field"><span aria-hidden="true">⌕</span><input id="skill-inventory-search" type="search" placeholder="搜索 Skills…"></label>
-          <select id="skill-inventory-sort" aria-label="列表排序">
-            <option value="name">名称 A–Z</option>
-            <option value="pending">待处理优先</option>
-          </select>
-          <button id="skill-inventory-reset" type="button">重置筛选</button>
-          <details class="skill-extra-filters"><summary>更多筛选</summary><div class="skill-extra-filter-options">
-
+        <div hidden>
           <select id="skill-inventory-location-filter" aria-label="分布位置" hidden>
             <option value="repository" selected>仓库</option>
             <option value="local">当前设备本地</option>
@@ -6922,21 +6947,6 @@ DASHBOARD_HTML = r"""<!doctype html>
             <option value="skillshub">skillshub 已安装</option>
             <option value="mac-none">本机未安装</option>
           </select>
-          <select id="skill-inventory-device-filter" aria-label="设备筛选">
-            <option value="all">全部设备</option>
-            <option value="mac">本机设备</option>
-            <option value="oc-vps">OpenClaw (oc-vps)</option>
-            <option value="openclaw">OpenClaw (openclaw)</option>
-            <option value="windows">Windows 设备</option>
-            <option value="gateway">NAS Gateway</option>
-            <option value="none">当前未在任何设备安装</option>
-          </select>
-          <select id="skill-inventory-sync-filter" aria-label="同步状态">
-            <option value="all">全部同步状态</option>
-            <option value="pending">只看待处理</option>
-            <option value="clean">只看正常</option>
-          </select>
-          </div></details>
         </div>
       </section>
       <details id="skill-inventory-list-panel" class="skill-inventory-list-panel" open>
