@@ -33,7 +33,7 @@ class SkillManagementMetadataTest(unittest.TestCase):
             record = summary.skills[0]
             self.assertEqual(record.project_path, project)
             scanned = record.to_dict()
-            peer = _tool_skill_items({'skills': [scanned]})[0]
+            peer = _tool_skill_items([record])[0]
             index = write_snapshot(summary, root / 'snapshot')
             for value in (scanned, peer, index['skills'][0]):
                 self.assertEqual(value['ownership'], 'self')

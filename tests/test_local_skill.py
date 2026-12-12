@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
+from skill_sync_sidecar.tool_status import build_device_tool_status
 from skill_sync_sidecar.local_skill import LocalSkillError, LocalToolTarget, analyze_local_skill, install_local_skill, publish_local_skill
 from skill_sync_sidecar.remote import FileRemote, upload_snapshot
 from skill_sync_sidecar.scanner import scan_roots
@@ -225,6 +226,25 @@ class LocalSkillTest(unittest.TestCase):
             index = json.loads((remote_root / "index.json").read_text(encoding="utf-8"))
             self.assertIn("demo", {skill["skill_id"] for skill in index["skills"]})
             self.assertIn("existing", {skill["skill_id"] for skill in index["skills"]})
+
+    def test_tool_inventory_matches_the_uploaded_package_without_a_local_manifest(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "cursor" / "demo"
+            self._write_skill(source, "demo")
+            cache = root / "cache"
+            remote = FileRemote(root / "remote")
+            write_snapshot(scan_roots([f"seed={root / 'empty'}"]), cache, "base")
+            upload_snapshot(cache, remote)
+            result = publish_local_skill(source.parent, cache, "demo", remote, yes=True)
+            snapshot = json.loads((root / "remote" / "index.json").read_text())
+            digest = snapshot["skills"][0]["content_hash"]
+            self.assertEqual(result["item"]["local_hash"], digest)
+            inventory = build_device_tool_status([("cursor", "Cursor", [source.parent], "tool")])
+            copy = inventory[0]["skill_items"][0]
+            self.assertNotEqual(copy["content_hash"], digest)
+            self.assertEqual(copy["publish_content_hash"], digest)
+            self.assertFalse((source / "manifest.json").exists())
 
     def test_publish_and_install_work_from_a_read_only_canonical_root(self):
         # 切换后正本只读；发布与安装都会把它复制到临时目录再写 manifest.json（2026-10-16 失败过）

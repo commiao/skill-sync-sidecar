@@ -32,6 +32,18 @@ assert.equal(skillRowPublishPlan(item).sourcePath,'/local/"example');
 const changed={...item,central:{state:'published',content_hash:'old'},installations:[copy('codex','old','/unchanged'),copy('cursor','new','/changed'),copy('qoder','foreign','/foreign','nas')]};
 assert.equal(skillRowPublishPlan(changed).sourcePath,'/changed');
 assert.ok(skillRowPublicationStatus(changed).includes('更新到远程仓库'));
+// The publisher adds a manifest to Cursor's copy. Compare the resulting package
+// with the actual refreshed repository hash and leave other copies actionable.
+const packaged={...copy('cursor','cursor-raw','/cursor'),publish_content_hash:'package'};
+const linked=copy('codex','old','/linked');
+const mixed={...changed,central:{state:'published',content_hash:'package'},installations:[packaged,linked]};
+const mixedHtml=skillRowPublicationStatus(mixed);
+assert.ok(mixedHtml.includes('一致：cursor；有差异：codex'));
+assert.ok(mixedHtml.includes('从 codex 更新到远程仓库'));
+assert.equal(skillRowPublishPlan(mixed).sourcePath,'/linked');
+const published={...mixed,installations:[packaged]};
+assert.ok(skillRowPublicationStatus(published).includes('版本一致'));
+assert.equal(skillRowPublishPlan(published).allowed,false);
 const same={...changed,installations:[copy('codex','old','/same')]};
 assert.ok(skillRowPublicationStatus(same).includes('版本一致'));assert.equal(skillRowPublishPlan(same).allowed,false);
 for (const state of [{}, {state:'deprecated'}]) {
@@ -63,8 +75,10 @@ const setExecutorButtons=()=>{},setReviewFeedback=()=>{},setExecutorStatus=()=>{
 const showInventoryPublishGateHelp=()=>help++;
 const formatExecutorResult=JSON.stringify,executorErrorDetail=()=> 'unsafe preview';
 const rememberSkillRowFeedback=(...args)=>feedback.push(args);
-const refreshLocalWorkspace=async()=>refreshes++,refresh=async()=>refreshes++;
-const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new'})}};
+const refreshLocalWorkspace=async()=>refreshes++;
+let listRefreshed=true;
+const refresh=async()=>{refreshes++;if(listRefreshed)item.central={state:'published',content_hash:'new'};return listRefreshed};
+const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new',item:{local_hash:'new'}})}};
 const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
 const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
 (async()=>{
@@ -79,6 +93,10 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  calls.length=0;task=publishInventorySkill(button);await tick();input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
  assert.equal(calls.length,2);assert.ok(calls[1][0].endsWith('/api/local-skill/publish'));
  assert.deepEqual(calls[1][1],{path:'/local/example',confirm:'PUBLISH'});assert.equal(refreshes,2);
+ assert.ok(feedback.at(-1)[3].includes('仓库已确认本次发布内容'));assert.ok(feedback.at(-1)[3].includes('与仓库一致'));
+ item.central={state:'unpublished'};listRefreshed=false;
+ task=publishInventorySkill(button);await tick();input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
+ assert.equal(feedback.at(-1)[1],'yellow');assert.ok(feedback.at(-1)[3].includes('列表尚未确认'));
  calls.length=0;safe=false;await publishInventorySkill(button);assert.equal(calls.length,1);assert.equal(dialog.open,false);
  calls.length=0;safe=true;executorAllowPublish=false;await publishInventorySkill(button);assert.equal(calls.length,0);assert.equal(help,1);
  executorAllowPublish=true;executorAvailable=false;await publishInventorySkill(button);assert.equal(calls.length,0);
