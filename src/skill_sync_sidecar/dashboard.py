@@ -6542,6 +6542,40 @@ DASHBOARD_HTML = r"""<!doctype html>
     .tool-action-toast.red { border-left:3px solid #db6262; }
     @media(max-width:1250px) { .skill-inventory-row { grid-template-columns:18px 36px minmax(160px,1fr) 135px auto; } .skill-tool-coverage { grid-column:3/5;grid-row:2; } .tool-setup-card-list { grid-template-columns:1fr; } }
     @media(max-width:700px) { .skill-inventory-row { grid-template-columns:18px 32px minmax(0,1fr) auto; } .skill-tool-coverage { grid-column:3/5;grid-row:3; } .tool-icon-grid { gap:7px; } .tool-icon-button { width:31px;height:31px;flex-basis:31px; } .tool-setup-panel { padding:16px; } .tool-setup-card { padding:12px;gap:9px; } .tool-setup-actions button { font-size:11px;padding:6px 8px; } .tool-action-toast { right:16px;bottom:16px; } }
+
+    /* Skill rows: compact description, explicit publication state, one tool line. */
+    .skill-inventory-row { grid-template-columns:18px 40px minmax(220px,1fr) 196px minmax(440px,.85fr); gap:18px; }
+    .skill-inventory-description { display:-webkit-box; max-width:64ch; white-space:normal; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.5; margin:5px 0; }
+    .skill-row-status { grid-column:4; grid-row:1; display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-width:0; }
+    .skill-row-status .skill-row-scope { grid-column:auto; grid-row:auto; padding:3px 8px; font-size:10px; }
+    .skill-row-publication { display:flex; flex-wrap:wrap; align-items:center; gap:5px 7px; font-size:12px; line-height:1.4; }
+    .skill-row-publication > small { flex-basis:100%; color:#8d97a5; font-size:10px; }
+    .skill-publication-state { font-size:12px; font-weight:600; color:#8792a2; }
+    .skill-publication-state.published { color:#168164; }
+    .skill-publication-state.changed, .skill-publication-state.unpublished { color:#a17020; }
+    .skill-publication-state.retired { color:#a66a68; }
+    .skill-row-version { color:#8693a3; font-size:11px; }
+    .skill-row-status .inventory-publish-button { padding:5px 9px; border-color:#c6daf8; background:#f2f7ff; color:#3677cd; font-size:11px; white-space:nowrap; }
+    .skill-row-status .inventory-publish-button:disabled { border-color:#e2e7ee; background:#f7f9fc; color:#98a2b1; }
+    .skill-row-publish-note { color:#8d97a5; font-size:11px; }
+    .skill-tool-coverage { display:flex; align-items:flex-start; gap:16px; overflow-x:auto; padding-bottom:6px; min-width:0; max-width:100%; }
+    .skill-tool-coverage > .skill-tool-coverage-group { display:block; flex:0 0 auto; }
+    .skill-tool-coverage-group > small { display:block; margin-bottom:8px; color:#8d97a5; font-size:10px; white-space:nowrap; }
+    .skill-tool-coverage-group > small b { margin-left:5px; color:#66788e; font-weight:500; }
+    .skill-tool-coverage .tool-icon-grid { display:flex; flex-wrap:nowrap; gap:7px; }
+    .skill-tool-coverage > .skill-tool-declarations { margin:0; padding-left:16px; border-left:1px solid #edf0f4; }
+    @media(max-width:1280px) {
+      .skill-inventory-row { grid-template-columns:18px 36px minmax(0,1fr) 196px; gap:12px; }
+      .skill-inventory-row-main { grid-column:3; grid-row:1; }
+      .skill-tool-coverage { grid-column:3 / -1; grid-row:2; border-left:0; padding-left:0; }
+    }
+    @media(max-width:700px) {
+      .skill-inventory-row { grid-template-columns:18px 32px minmax(0,1fr); gap:10px; }
+      .skill-row-status { grid-column:3; grid-row:2; flex-direction:row; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+      .skill-tool-coverage { grid-column:1 / -1; grid-row:3; }
+      .skill-inventory-description { max-width:100%; }
+    }
+
     /* A module is a package/family, not a rewritten ownership declaration. */
     .skill-module-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; color:#8390a2; font-size:12px; padding:0 2px 3px; }
     .skill-module-toolbar > div { display:flex; gap:7px; }
@@ -6713,7 +6747,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       <form id="skill-install-confirm-form">
         <div class="tool-dialog-header"><h3 id="skill-install-confirm-title"></h3></div>
         <div id="skill-install-confirm-detail"></div>
-        <label for="skill-install-confirm-word">输入 INSTALL 确认安装</label>
+        <label id="skill-install-confirm-label" for="skill-install-confirm-word">输入 INSTALL 确认安装</label>
         <input id="skill-install-confirm-word" autocomplete="off" spellcheck="false" placeholder="INSTALL" />
         <div class="tool-install-confirm-actions"><button id="skill-install-confirm-cancel" type="button">取消</button><button id="skill-install-confirm-submit" type="submit" class="primary" disabled>确认安装</button></div>
       </form>
@@ -8228,7 +8262,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       );
     }
 
-    async function confirmSkillToolInstall(options) {
+    async function confirmSkillWrite(options) {
       const dialog = $('skill-install-confirm-dialog');
       if (!dialog || typeof dialog.showModal !== 'function' || dialog.open) return false;
       const form = $('skill-install-confirm-form');
@@ -8236,6 +8270,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       const submit = $('skill-install-confirm-submit');
       const cancel = $('skill-install-confirm-cancel');
       const word = String(options.word || 'INSTALL');
+      const confirmLabel = options.confirmLabel || '确认安装';
+      $('skill-install-confirm-label').textContent = `输入 ${word} ${confirmLabel}`;
+      input.placeholder = word;
+      submit.textContent = confirmLabel;
       $('skill-install-confirm-title').textContent = options.title || '确认安装';
       const list = (items) => (Array.isArray(items) ? items : []).map((line) => `<li>${escapeHtml(String(line))}</li>`).join('');
       $('skill-install-confirm-detail').innerHTML = `<strong>将会</strong><ul>${list(options.will)}</ul><strong>不会</strong><ul>${list(options.willNot)}</ul>`;
@@ -9926,7 +9964,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           button,
           !available
             ? "等待本机助手"
-            : (!executorAllowPublish ? "开启保存权限" : "发布到仓库"),
+            : (!executorAllowPublish ? "开启发布权限" : (button.dataset.publishLabel || "发布到仓库")),
           "",
         );
         button.disabled = !available || !button.dataset.sourcePath;
@@ -9934,7 +9972,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           ? "本机助手未在线"
           : (!executorAllowPublish
             ? "保存权限未开启；点击查看开启方法"
-            : "先检查，再确认，把这个本机 skill 发布到中央仓库");
+            : "先检查，再确认，把这个本机 Skill 发布到远程仓库");
       });
       document.querySelectorAll(".inventory-local-install-button").forEach((button) => {
         const toolLabel = button.dataset.toolLabel || "工具";
@@ -10442,7 +10480,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           throw new Error(executorErrorDetail(dryRunPayload));
         }
         setReviewFeedback("green", `检查通过：${skillId}`, `下一步确认后，会只安装到 ${clientName} 的 ${toolLabel}。共享库和其他工具不会被修改。`);
-        if (!(await confirmSkillToolInstall({
+        if (!(await confirmSkillWrite({
           word: "INSTALL",
           title: `确认安装到 ${toolLabel}：${skillId}`,
           will: [
@@ -10532,7 +10570,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           return;
         }
         setReviewFeedback("green", `检查通过：${skillId}`, `下一步确认后，会从本机来源安装到 ${clientName} 的 ${toolLabel}。共享库不会被修改。`);
-        if (!(await confirmSkillToolInstall({
+        if (!(await confirmSkillWrite({
           word: "INSTALL",
           title: `确认安装到 ${toolLabel}：${skillId}`,
           will: [
@@ -11099,6 +11137,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       const skillId = button.dataset.skillId || "";
       const sourcePath = button.dataset.sourcePath || "";
       if (!skillId || !sourcePath) return;
+      const item = ((currentSkillInventoryModel || {}).items || []).find((entry) => entry.skill_id === skillId);
+      if (!item) return;
+      const plan = skillRowPublishPlan(item);
+      if (!plan.allowed || plan.sourcePath !== sourcePath) return;
       if (!executorAvailable) {
         setReviewFeedback("yellow", "本机助手未连接", `请先让${currentClientHelperName()}在线。`);
         setExecutorStatus("not ready", "本机助手未在线，不能执行保存检查。", "yellow");
@@ -11124,11 +11166,13 @@ DASHBOARD_HTML = r"""<!doctype html>
           throw new Error(executorErrorDetail(dryRunPayload));
         }
         setReviewFeedback("green", `检查通过：${skillId}`, "下一步确认后，会把这个 skill 保存到共享库。");
-        if (!confirmProtectedWrite({
+        if (!(await confirmSkillWrite({
           word: "PUBLISH",
-          title: `确认保存共享库：${skillId}`,
+          confirmLabel: "确认发布",
+          title: `确认发布到远程仓库：${skillId}`,
           will: [
             `把 ${currentClientName()} 上的 ${skillId} 保存到共享库。`,
+            `来源：${sourcePath}`,
             "只处理这一个 skill。",
             "完成后自动刷新本机和共享库状态。",
           ],
@@ -11137,7 +11181,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             "不会删除共享库已有内容。",
             "不会把项目级 skill 当作全局安装动作。",
           ],
-        })) {
+        }))) {
           setExecutorStatus("cancelled", "保存共享库已取消。", "yellow");
           rememberSkillRowFeedback(skillId, "yellow", "保存已取消", "没有写入共享库。");
           setReviewFeedback("yellow", "已取消", "没有写入共享库。");
@@ -12973,9 +13017,9 @@ DASHBOARD_HTML = r"""<!doctype html>
         return `<button type="button" class="${classes}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(tool.id)}" data-requires-write="${requiresWrite}" onclick="clickSkillToolIcon(this)" ${requiresWrite && (!executorAvailable || !executorAllowLocalWrites || activeToolIconAction) ? 'disabled' : ''}>${content}</button>`;
       };
       const chips = catalog.map((tool) => icon(tool,!otherDevice)).join('');
-      const extra = declaredElsewhere.length ? `<div class="skill-tool-declarations"><small>其他适用工具</small><div class="tool-icon-grid">${declaredElsewhere.map((tool) => icon(tool,false)).join('')}</div></div>` : '';
+      const extra = declaredElsewhere.length ? `<div class="skill-tool-declarations skill-tool-coverage-group"><small>其他适用工具</small><div class="tool-icon-grid">${declaredElsewhere.map((tool) => icon(tool,false)).join('')}</div></div>` : '';
       const empty = otherDevice ? '<span class="muted">暂无工具安装上报</span>' : '<button class="tool-empty-action" type="button" onclick="selectDashboardTab(\'tool-setup\')">＋ 引入工具</button>';
-      return `<div class="skill-tool-coverage" aria-label="${title}"><small>${title}${!otherDevice && catalog.length ? ` <b>${installedCount}/${catalog.length}</b>` : ''}</small>${chips ? `<div class="tool-icon-grid">${chips}</div>` : empty}${extra}</div>`;
+      return `<div class="skill-tool-coverage" aria-label="${title}"><div class="skill-tool-coverage-group"><small>${title}${!otherDevice && catalog.length ? ` <b>${installedCount}/${catalog.length}</b>` : ''}</small>${chips ? `<div class="tool-icon-grid">${chips}</div>` : empty}</div>${extra}</div>`;
     }
 
     function skillLocationBadges(item) {
@@ -12985,10 +13029,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       const projects = skillProjects(item, location);
       const projectBadges = effectiveSkillScope(item) === "project"
         ? (projects.length ? projects.map((project) => `<span class="skill-project-badge" title="${escapeHtml(project.path || project.id)}">项目 · ${escapeHtml(project.name)}</span>`).join("") : '<span class="skill-project-badge unknown">项目待确认</span>') : "";
-      const publication = skillPublication(item);
-      const stateBadge = location === "local" ? `<span class="skill-publication-badge ${publication.kind}" title="${escapeHtml(publication.detail)}">${publication.label}</span>` : "";
       const devices = location === "other" ? [...new Set(skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) !== inventoryDeviceKey(currentClientId())).map((pair) => pair.device_name || pair.device_id))].map((name) => `<span>${escapeHtml(name)}</span>`).join("") : "";
-      return ownerBadge + projectBadges + stateBadge + devices;
+      return ownerBadge + projectBadges + devices;
     }
 
     function skillInventoryFilters() {
@@ -13197,6 +13239,27 @@ DASHBOARD_HTML = r"""<!doctype html>
       };
     }
 
+    function skillRowPublishPlan(item) {
+      const publication = skillPublication(item);
+      if (selectValue("skill-inventory-location-filter") !== "local") return {allowed:false, reason:""};
+      if (effectiveSkillScope(item) === "device-private") return {allowed:false, reason:"设备私有不共享"};
+      if (!["unpublished", "changed"].includes(publication.kind)) return {allowed:false, reason:""};
+      // An update must use a genuinely different local copy, not an unchanged preferred tool.
+      const source = {...item, installations:skillInstallationPairs(item).filter((entry) => publication.kind !== "changed" || (entry.content_hash && entry.content_hash !== (item.central || {}).content_hash))};
+      const sourcePath = macPublishSourcePath(source);
+      return {allowed:Boolean(sourcePath), sourcePath, label:publication.kind === "changed" ? "更新到远程仓库" : "发布到远程仓库", reason:sourcePath ? "" : "等待本机来源路径"};
+    }
+
+    function skillRowPublicationStatus(item) {
+      const publication = skillPublication(item);
+      const labels = {published:"已发布", changed:"已发布 · 本机有差异", unpublished:"未发布", retired:"已废弃", unknown:"状态待确认"};
+      const plan = skillRowPublishPlan(item);
+      const action = plan.allowed
+        ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(text(item.skill_id))}" data-source-path="${escapeHtml(plan.sourcePath)}" data-publish-label="${plan.label}" onclick="publishInventorySkill(this)" disabled>${plan.label}</button>`
+        : (plan.reason ? `<span class="skill-row-publish-note">${escapeHtml(plan.reason)}</span>` : "");
+      return `<div class="skill-row-publication" title="${escapeHtml(publication.detail)}"><small>远程仓库</small><strong class="skill-publication-state ${publication.kind}">${labels[publication.kind] || labels.unknown}</strong>${publication.label === "已发布 · 版本一致" ? '<span class="skill-row-version">版本一致</span>' : ""}</div>${action}`;
+    }
+
     function renderSkillInventoryRow(item) {
       const location = selectValue("skill-inventory-location-filter");
       const readOnly = location === "other";
@@ -13222,11 +13285,11 @@ DASHBOARD_HTML = r"""<!doctype html>
           <div class="skill-inventory-row-main">
             <div>
               <div class="skill-inventory-name"><span class="skill-row-title">${escapeHtml(text(item.skill_id))}</span>${skillShortDesc(item.skill_id) ? `<span class="skill-short-desc">${escapeHtml(skillShortDesc(item.skill_id))}</span>` : ""}${skillSourceBadges(item)}${reviewAction}</div>
-              ${description !== "-" ? `<div class="skill-inventory-description">${escapeHtml(description)}</div>` : ""}
+              ${description !== "-" ? `<div class="skill-inventory-description" title="${escapeHtml(description)}">${escapeHtml(description)}</div>` : ""}
               <div class="skill-inventory-meta">${skillLocationBadges(item)}</div>
             </div>
           </div>
-          <div class="skill-row-scope ${scopeClass}">${escapeHtml(skillScopeLabel(effectiveScope))}</div>
+          <div class="skill-row-status"><div class="skill-row-scope ${scopeClass}">${escapeHtml(skillScopeLabel(effectiveScope))}</div>${skillRowPublicationStatus(item)}</div>
           ${skillToolCoverage(item)}
 
           ${skillInventoryRowFeedbackHtml(item)}
