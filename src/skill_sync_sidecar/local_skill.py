@@ -182,6 +182,7 @@ def publish_local_skill(
     remote_prefix: str = "",
     last_applied_record: Optional[Path] = None,
     base_record_out: Optional[Path] = None,
+    record_base: bool = True,
     yes: bool = False,
 ) -> dict:
     normalized = str(skill_id).strip()
@@ -225,8 +226,6 @@ def publish_local_skill(
         if item.get("plan_action") not in PUSH_ACTIONS or not item.get("allowed"):
             raise LocalSkillError(f"skill is not publishable without manual review: {normalized}")
 
-        if yes:
-            _assert_remote_matches_cache(remote, remote_prefix, remote_snapshot_dir)
         merged = _build_merged_snapshot(
             isolated_root,
             remote_snapshot_dir,
@@ -236,6 +235,7 @@ def publish_local_skill(
         )
         include_paths = set(merged["approved_archive_paths"])
         if yes:
+            _assert_remote_matches_cache(remote, remote_prefix, remote_snapshot_dir)
             upload_plan = upload_snapshot(
                 merged["snapshot_dir"],
                 remote,
@@ -243,12 +243,14 @@ def publish_local_skill(
                 include_paths=include_paths,
                 skip_existing_archives=True,
             )
-            base_record_path = _write_sync_base_record(
-                local_root,
-                merged["snapshot_index"],
-                remote_prefix,
-                out=base_record_out,
-            )
+            base_record_path = None
+            if record_base:
+                base_record_path = _write_sync_base_record(
+                    local_root,
+                    merged["snapshot_index"],
+                    remote_prefix,
+                    out=base_record_out,
+                )
             uploaded_files = len(upload_plan.files)
             uploaded_bytes = upload_plan.total_bytes
         else:
