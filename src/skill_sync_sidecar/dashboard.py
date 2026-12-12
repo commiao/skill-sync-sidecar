@@ -7333,6 +7333,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     let closedSkillInventoryGroups = new Set();
     let recentLocalToolChanges = [];
     let recentSkillRowFeedback = [];
+    let activeSkillPublishId = "";
     let lastOperationFeedback = null;
     let currentReviewQueueItems = [];
     let legacySkillshubMigrationPreview = null;
@@ -9984,7 +9985,8 @@ DASHBOARD_HTML = r"""<!doctype html>
             : (!executorAllowPublish ? "开启发布权限" : (button.dataset.publishLabel || "发布到仓库")),
           "",
         );
-        button.disabled = !available || !button.dataset.sourcePath;
+        button.disabled = !available || !button.dataset.sourcePath || Boolean(activeSkillPublishId);
+        if (button.dataset.skillId === activeSkillPublishId) setButtonLabel(button, "处理中…", "");
         button.title = !available
           ? "本机助手未在线"
           : (!executorAllowPublish
@@ -11150,16 +11152,55 @@ DASHBOARD_HTML = r"""<!doctype html>
       }
     }
 
+    function skillPublishFeedback(skillId, kind, title, detail) {
+      rememberSkillRowFeedback(skillId, kind, title, detail);
+      showToolActionToast(kind, title, detail);
+      setReviewFeedback(kind, title, detail);
+    }
+
+    async function fetchSkillPublishResult(endpoint, body, timeoutMs = 120000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(`${EXECUTOR_URL}${endpoint}`, {
+          method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body), signal: controller.signal,
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(executorErrorDetail(payload));
+        return payload;
+      } catch (err) {
+        if (controller.signal.aborted || err.name === "AbortError") {
+          const error = new Error(endpoint.endsWith("publish-dry-run")
+            ? "发布检查超时，没有提交上传；请稍后重试。"
+            : "发布请求超时，执行端可能仍在处理，结果尚未确认；请先刷新核对仓库，避免重复发布。");
+          error.publishResultUnknown = !endpoint.endsWith("publish-dry-run");
+          throw error;
+        }
+        throw err;
+      } finally { clearTimeout(timer); }
+    }
+
     async function publishInventorySkill(button) {
       const skillId = button.dataset.skillId || "";
       const sourcePath = button.dataset.sourcePath || "";
-      if (!skillId || !sourcePath) return;
+      if (activeSkillPublishId) return;
+      if (!skillId || !sourcePath) {
+        showToolActionToast("yellow", "无法开始发布", "缺少本机来源，请刷新列表后重试。");
+        return;
+      }
       const item = ((currentSkillInventoryModel || {}).items || []).find((entry) => entry.skill_id === skillId);
-      if (!item) return;
+      if (!item) {
+        skillPublishFeedback(skillId, "yellow", "列表状态已变化", "请刷新列表后重新选择，没有执行发布。");
+        return;
+      }
       const plan = skillRowPublishPlan(item);
-      if (!plan.allowed || plan.sourcePath !== sourcePath) return;
+      if (!plan.allowed || plan.sourcePath !== sourcePath) {
+        skillPublishFeedback(skillId, "yellow", "发布来源已变化", "已保留当前内容，请刷新列表后重新选择，没有执行发布。");
+        return;
+      }
       if (!executorAvailable) {
-        setReviewFeedback("yellow", "本机助手未连接", `请先让${currentClientHelperName()}在线。`);
+        skillPublishFeedback(skillId, "yellow", "本机助手未连接", `请先让${currentClientHelperName()}在线。`);
         setExecutorStatus("not ready", "本机助手未在线，不能执行保存检查。", "yellow");
         return;
       }
@@ -11167,22 +11208,24 @@ DASHBOARD_HTML = r"""<!doctype html>
         showInventoryPublishGateHelp(skillId);
         return;
       }
+      activeSkillPublishId = skillId;
       setExecutorButtons(false);
-      setReviewFeedback("yellow", `正在检查保存 ${skillId}`, "检查只读；先确认这个本机 skill 可以写入共享库。");
+      skillPublishFeedback(skillId, "yellow", `正在检查保存 ${skillId}`, "检查只读；先确认这个本机 skill 可以写入共享库。");
       setExecutorStatus("local publish check", `正在检查 ${skillId} 的共享库保存。`, "yellow");
       try {
-        const dryRunResponse = await fetch(`${EXECUTOR_URL}/api/local-skill/publish-dry-run`, {
-          method: "POST",
-          cache: "no-store",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: sourcePath }),
-        });
-        const dryRunPayload = await dryRunResponse.json();
+        const dryRunPayload = await fetchSkillPublishResult("/api/local-skill/publish-dry-run", { path: sourcePath });
         showExecutorOutput(formatExecutorResult(dryRunPayload));
-        if (!dryRunResponse.ok || !dryRunPayload.ok || !dryRunPayload.safe_to_push) {
+        if (!dryRunPayload.safe_to_push) {
           throw new Error(executorErrorDetail(dryRunPayload));
         }
-        setReviewFeedback("green", `检查通过：${skillId}`, "下一步确认后，会把这个 skill 保存到共享库。");
+        if (dryRunPayload.mode === "noop" || (dryRunPayload.item || {}).plan_action === "noop") {
+          skillPublishFeedback(skillId, "yellow", "无需更新，未上传文件", "所选来源与仓库快照一致；其他工具副本的差异需分别检查。可点击对应工具图标查看或安装仓库版本。");
+          setExecutorStatus("noop", "所选来源与仓库快照一致，没有上传。", "yellow");
+          await refreshLocalWorkspace();
+          await refresh(true);
+          return;
+        }
+        skillPublishFeedback(skillId, "green", `检查通过：${skillId}`, "下一步确认后，会把这个 skill 保存到共享库。");
         if (!(await confirmSkillWrite({
           word: "PUBLISH",
           confirmLabel: "确认发布",
@@ -11200,33 +11243,30 @@ DASHBOARD_HTML = r"""<!doctype html>
           ],
         }))) {
           setExecutorStatus("cancelled", "保存共享库已取消。", "yellow");
-          rememberSkillRowFeedback(skillId, "yellow", "保存已取消", "没有写入共享库。");
-          setReviewFeedback("yellow", "已取消", "没有写入共享库。");
+          skillPublishFeedback(skillId, "yellow", "已取消", "没有写入共享库。");
           return;
         }
-        setReviewFeedback("yellow", `正在保存 ${skillId}`, "正在上传共享库快照；完成后会刷新状态。");
+        skillPublishFeedback(skillId, "yellow", `正在保存 ${skillId}`, "正在上传共享库快照；完成后会刷新状态。");
         setExecutorStatus("publishing", `正在保存 ${skillId} 到共享库。`, "yellow");
-        const response = await fetch(`${EXECUTOR_URL}/api/local-skill/publish`, {
-          method: "POST",
-          cache: "no-store",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: sourcePath, confirm: "PUBLISH" }),
-        });
-        const payload = await response.json();
+        const payload = await fetchSkillPublishResult("/api/local-skill/publish", { path: sourcePath, confirm: "PUBLISH" });
         showExecutorOutput(formatExecutorResult(payload));
-        if (!response.ok || !payload.ok) {
-          throw new Error(executorErrorDetail(payload));
+        if (payload.mode === "noop" || (payload.item || {}).plan_action === "noop") {
+          skillPublishFeedback(skillId, "yellow", "无需更新，未上传文件", "仓库快照已与所选来源一致，没有再次上传；其他工具副本仍可能不同。");
+          setExecutorStatus("noop", "没有再次上传。", "yellow");
+        } else if (payload.mode !== "publish" || !payload.snapshot_id || Number(payload.uploaded_files || 0) <= 0) {
+          skillPublishFeedback(skillId, "yellow", "发布结果待核实", "执行器没有返回有效的上传记录，请刷新并核对仓库后再操作。");
+          setExecutorStatus("unknown", "上传记录待核实。", "yellow");
+        } else {
+          skillPublishFeedback(skillId, "green", `${skillId} 已上传到远程仓库`, `已写入 ${payload.uploaded_files} 个文件，版本 ${payload.snapshot_id}。列表正在刷新；其他工具副本仍可能有差异。`);
+          setExecutorStatus("published", `${skillId} 已上传到远程仓库。`, "green");
         }
-        rememberSkillRowFeedback(skillId, "green", "已保存到共享库", "共享库状态正在刷新；需要安装到工具时再在清单中勾选。", { render: false });
-        setReviewFeedback("green", `${skillId} 已保存到共享库`, "共享库状态正在刷新；需要安装到其他工具时再在清单中勾选。");
-        setExecutorStatus("published", `${skillId} 已保存到共享库。`, "green");
         await refreshLocalWorkspace();
         await refresh(true);
       } catch (err) {
-        rememberSkillRowFeedback(skillId, "red", "保存共享库失败", String(err));
-        setReviewFeedback("red", "保存共享库失败", String(err));
-        setExecutorStatus("failed", "保存共享库失败，请查看执行输出。", "red");
+        skillPublishFeedback(skillId, err.publishResultUnknown ? "yellow" : "red", err.publishResultUnknown ? "发布结果待确认" : "保存共享库失败", String(err));
+        setExecutorStatus(err.publishResultUnknown ? "unknown" : "failed", err.publishResultUnknown ? "发布结果待确认，请先刷新核对。" : "保存共享库失败，请查看执行输出。", err.publishResultUnknown ? "yellow" : "red");
       } finally {
+        activeSkillPublishId = "";
         setExecutorButtons(executorAvailable);
       }
     }
@@ -13377,7 +13417,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const feedback = recentSkillRowFeedbackFor(item.skill_id);
       if (!feedback) return "";
       return `
-        <div class="skill-inventory-row-feedback ${escapeHtml(feedback.kind)}">
+        <div class="skill-inventory-row-feedback ${escapeHtml(feedback.kind)}" role="status" aria-live="polite">
           <strong>${escapeHtml(feedback.title)}</strong>
           <span>${escapeHtml(feedback.detail)}</span>
         </div>
