@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from json import JSONDecoder
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Optional, Sequence
 
 from .protect import move_path
@@ -36,7 +38,7 @@ from .legacy_skillshub_migration import (
     default_legacy_skillshub_root,
     execute_legacy_skillshub_migration,
 )
-from .remote import open_remote
+from .remote import join_remote_path, open_remote
 from .restore import RestoreError, restore_from_central
 from .sync_state import SyncStateError
 from .tool_status import build_device_tool_status
@@ -381,6 +383,24 @@ def local_publish_root_for_source(source_path: Path, skill_id: str) -> Path:
         if (candidate / "SKILL.md").exists():
             return skill_dir
     return skill_dir.parent
+
+
+# The HTTP executor is threaded. Serialize read/merge/write for dashboard uploads.
+_tool_publish_lock = Lock()
+
+
+def publish_selected_tool_skill(source: Path, *, yes: bool = False) -> dict:
+    skill_id = analyze_local_skill(source)["skill_id"]
+    local_root = local_publish_root_for_source(source, skill_id)
+    remote, prefix = _local_publish_remote()
+    with _tool_publish_lock, TemporaryDirectory(prefix="skill-sync-tool-publish-") as tmp:
+        snapshot = Path(tmp)
+        (snapshot / "index.json").write_bytes(remote.get_bytes(join_remote_path(prefix, "index.json")))
+        # Only a canonical sync cycle can attest that it applied a tool upload.
+        return publish_local_skill(
+            local_root, snapshot, skill_id, remote, remote_prefix=prefix,
+            last_applied_record=configured_base_record(), record_base=False, yes=yes,
+        )
 
 
 def run_openclaw_central_restore(
@@ -966,20 +986,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish-dry-run":
-                    source_path = _payload_path(payload)
-                    analysis = analyze_local_skill(source_path)
-                    skill_id = analysis["skill_id"]
-                    local_root = local_publish_root_for_source(source_path, skill_id)
-                    remote, prefix = _local_publish_remote()
-                    result = publish_local_skill(
-                        local_root,
-                        configured_remote_snapshot(),
-                        skill_id,
-                        remote,
-                        remote_prefix=prefix,
-                        last_applied_record=configured_base_record(),
-                        base_record_out=configured_base_record(),
-                    )
+                    result = publish_selected_tool_skill(_payload_path(payload))
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish":
@@ -990,21 +997,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     if confirm != "PUBLISH":
                         self._send_json(400, {"ok": False, "error": "confirm must be PUBLISH"})
                         return
-                    source_path = _payload_path(payload)
-                    analysis = analyze_local_skill(source_path)
-                    skill_id = analysis["skill_id"]
-                    local_root = local_publish_root_for_source(source_path, skill_id)
-                    remote, prefix = _local_publish_remote()
-                    result = publish_local_skill(
-                        local_root,
-                        configured_remote_snapshot(),
-                        skill_id,
-                        remote,
-                        remote_prefix=prefix,
-                        last_applied_record=configured_base_record(),
-                        base_record_out=configured_base_record(),
-                        yes=True,
-                    )
+                    result = publish_selected_tool_skill(_payload_path(payload), yes=True)
                     self._send_json(200, result)
                     return
                 if path == "/api/legacy-skillshub-migration":

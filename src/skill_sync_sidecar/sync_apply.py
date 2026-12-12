@@ -168,18 +168,18 @@ def execute_sync_apply(
         upload_result = _push_local_snapshot(local_root, remote, remote_prefix, push_skill_ids)
         base_record_path = _write_sync_base_record(local_root, upload_result["snapshot_index"], remote_prefix)
 
-    if not pull_count and not push_count:
-        return {
-            "status": "complete",
-            "dry_run": False,
-            "mode": "two-way-safe",
-            "applied": 0,
-            "uploaded": 0,
-            "sync_plan": preview,
-            "apply_result": None,
-            "upload_result": None,
-            "base_record_path": None,
-        }
+    elif pull_count or any(item["status_action"] in {"already_converged", "same_without_base"} for item in preview["items"]):
+        # A pull's install receipt lists only changed skills. Keep the common
+        # ancestor of every other skill, including acknowledged local overrides.
+        entries = []
+        for item in preview["items"]:
+            digest = item["base_hash"]
+            if item["plan_action"] in PULL_ACTIONS or item["local_hash"] == item["remote_hash"]:
+                digest = item["remote_hash"]
+            if digest:
+                entries.append({"skill_id": item["skill_id"], "content_hash": digest})
+        snapshot = json.loads((remote_snapshot_dir / "index.json").read_text(encoding="utf-8"))
+        base_record_path = _write_sync_base_record(local_root, {"snapshot_id": snapshot["snapshot_id"], "skills": entries}, remote_prefix)
 
     return {
         "status": "complete",

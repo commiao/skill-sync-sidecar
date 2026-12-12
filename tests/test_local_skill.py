@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -226,6 +227,63 @@ class LocalSkillTest(unittest.TestCase):
             index = json.loads((remote_root / "index.json").read_text(encoding="utf-8"))
             self.assertIn("demo", {skill["skill_id"] for skill in index["skills"]})
             self.assertIn("existing", {skill["skill_id"] for skill in index["skills"]})
+
+    def test_consecutive_dashboard_uploads_survive_daemon_sync_and_retry(self):
+        from skill_sync_sidecar.approved_push import _write_sync_base_record
+        from skill_sync_sidecar.daemon import _record_successful_base
+        from skill_sync_sidecar.operator_executor import publish_selected_tool_skill
+        from skill_sync_sidecar.sync_cycle import run_sync_cycle
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            canonical, cache, tool = root / "canonical", root / "cache", root / "tool"
+            base = root / "base.json"
+            remote = FileRemote(root / "remote")
+            for name in ("first", "second", "untouched"):
+                skill = canonical / name
+                self._write_skill(skill, name)
+                manifest = analyze_local_skill(skill)["manifest"]
+                (skill / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+            initial = write_snapshot(scan_roots([f"canonical={canonical}"]), cache, "initial")
+            upload_snapshot(cache, remote, "repo")
+            _write_sync_base_record(canonical, initial, "repo", out=base)
+            original_base = base.read_bytes()
+            shutil.copytree(canonical, tool)
+            with mock.patch("skill_sync_sidecar.operator_executor._local_publish_remote", return_value=(remote, "repo")), \
+                    mock.patch("skill_sync_sidecar.operator_executor.configured_base_record", return_value=base):
+                for name in ("first", "second"):
+                    doc = tool / name / "SKILL.md"
+                    doc.write_text(doc.read_text() + "tool edit\n")
+                    self.assertEqual(publish_selected_tool_skill(doc)["item"]["plan_action"], "push")
+                    self.assertEqual(publish_selected_tool_skill(doc, yes=True)["mode"], "publish")
+                    self.assertEqual(publish_selected_tool_skill(doc, yes=True)["mode"], "noop")
+                self.assertEqual(base.read_bytes(), original_base)
+                self.assertEqual(json.loads((cache / "index.json").read_text()), initial)
+
+                # Simulate another edit in the canonical copy: the daemon must
+                # block the divergent update instead of picking a winner.
+                original = (canonical / "first" / "SKILL.md").read_bytes()
+                (canonical / "first" / "SKILL.md").write_bytes(original + b"independent edit\n")
+                def sync():
+                    return run_sync_cycle(canonical, remote, "repo", cache, root / "work",
+                                          last_applied_record=base, allow_new=True, dry_run=False)
+                published = remote.get_bytes("repo/index.json")
+                self.assertEqual(sync()["status"], "blocked")
+                self.assertEqual(remote.get_bytes("repo/index.json"), published)
+                (canonical / "first" / "SKILL.md").write_bytes(original)
+
+                # One canonical copy has independently reached the uploaded version.
+                shutil.copyfile(tool / "second" / "SKILL.md", canonical / "second" / "SKILL.md")
+                result = sync()
+                self.assertEqual(result["sync_plan"]["summary"], {"noop": 2, "pull": 1})
+                self.assertEqual(_record_successful_base(result, base), base)
+                desired = {s["skill_id"]: s["content_hash"] for s in json.loads(published)["skills"]}
+                applied = {s["skill_id"]: s["content_hash"] for s in json.loads(base.read_text())["applied"]}
+                self.assertEqual(applied, desired)
+                self.assertEqual((canonical / "first" / "SKILL.md").read_bytes(),
+                                 (tool / "first" / "SKILL.md").read_bytes())
+                self.assertEqual(sync()["sync_plan"]["summary"], {"noop": 3})
+                self.assertEqual(remote.get_bytes("repo/index.json"), published)
 
     def test_tool_inventory_matches_the_uploaded_package_without_a_local_manifest(self):
         with TemporaryDirectory() as tmp:
