@@ -11243,7 +11243,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           ],
         }))) {
           setExecutorStatus("cancelled", "保存共享库已取消。", "yellow");
-          skillPublishFeedback(skillId, "yellow", "已取消", "没有写入共享库。");
+          skillPublishFeedback(skillId, "yellow", "保存已取消", "没有写入共享库。");
           return;
         }
         skillPublishFeedback(skillId, "yellow", `正在保存 ${skillId}`, "正在上传共享库快照；完成后会刷新状态。");
