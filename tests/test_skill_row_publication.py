@@ -42,6 +42,19 @@ const mixedHtml=skillRowPublicationStatus(mixed);
 assert.ok(mixedHtml.includes('一致：cursor；有差异：codex'));
 assert.ok(mixedHtml.includes('从 codex 更新到远程仓库'));
 assert.equal(skillRowPublishPlan(mixed).sourcePath,'/linked');
+const reference={repository:'source',commit:'abc12345',content_hash:'package'};
+const verified={...mixed,central:{...mixed.central,provenance:{repository:'source'}},installations:[
+ {...packaged,release_version:{...reference,copy_state:'current'}},
+ {...linked,release_version:{...reference,copy_state:'behind'}}]};
+assert.ok(skillRowPublicationStatus(verified).includes('远程已是最新版'));
+assert.ok(skillRowPublicationStatus(verified).includes('落后：codex'));
+assert.ok(!skillRowPublicationStatus(verified).includes('<button'));
+const outdated={...verified,central:{...verified.central,content_hash:'outdated'}};
+assert.ok(skillRowPublicationStatus(outdated).includes('远程与最新版不同'));
+assert.equal(skillRowPublishPlan(outdated).sourcePath,'/cursor');
+assert.equal(skillRowPublishPlan({...outdated,installations:[verified.installations[1]]}).allowed,false);
+const otherSource={...verified,central:{...verified.central,provenance:{repository:'other'}}};
+assert.ok(skillRowPublicationStatus(otherSource).includes('最新版待核实'));
 const published={...mixed,installations:[packaged]};
 assert.ok(skillRowPublicationStatus(published).includes('版本一致'));
 assert.equal(skillRowPublishPlan(published).allowed,false);
