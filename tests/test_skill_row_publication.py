@@ -48,23 +48,23 @@ for (location of ['repository','other']) {
 """)
 
     def test_publish_precheck_cancel_confirmation_and_permission_boundaries(self):
-        self.run_js(["confirmSkillWrite", "publishInventorySkill", "skillRowPublishPlan", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
+        self.run_js(["confirmSkillWrite", "skillPublishFeedback", "fetchSkillPublishResult", "publishInventorySkill", "skillRowPublishPlan", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
 const assert=require('node:assert/strict');
 const text=v=>v==null||v===''?'-':String(v),escapeHtml=v=>String(v).replaceAll('<','&lt;');
 const currentClientId=()=>'mac',currentClientName=()=>'Mac',currentClientHelperName=()=>'Mac helper';
 const effectiveSkillScope=item=>item.scope||'global';let location='local';const selectValue=()=>location;
 const item={skill_id:'example',central:{state:'unpublished'},installations:[{device_id:'mac',tool_id:'cursor',path:'/local/example',content_hash:'new'}]};
-let currentSkillInventoryModel={items:[item]},executorAvailable=true,executorAllowPublish=true;
+let currentSkillInventoryModel={items:[item]},executorAvailable=true,executorAllowPublish=true,activeSkillPublishId='';
 const nodes={};const $=id=>nodes[id]||(nodes[id]={value:'',disabled:false,focus(){}});
 const dialog=$('skill-install-confirm-dialog');dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
 const EXECUTOR_URL='http://test.invalid';let safe=true,help=0,refreshes=0;
 const calls=[],feedback=[];
-const setExecutorButtons=()=>{},setReviewFeedback=()=>{},setExecutorStatus=()=>{},showExecutorOutput=()=>{};
+const setExecutorButtons=()=>{},setReviewFeedback=()=>{},setExecutorStatus=()=>{},showExecutorOutput=()=>{},showToolActionToast=()=>{};
 const showInventoryPublishGateHelp=()=>help++;
 const formatExecutorResult=JSON.stringify,executorErrorDetail=()=> 'unsafe preview';
 const rememberSkillRowFeedback=(...args)=>feedback.push(args);
 const refreshLocalWorkspace=async()=>refreshes++,refresh=async()=>refreshes++;
-const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe})}};
+const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new'})}};
 const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
 const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
 (async()=>{
@@ -86,4 +86,53 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  location='local';item.scope='device-private';await publishInventorySkill(button);assert.equal(calls.length,0);
  item.scope='global';await publishInventorySkill({dataset:{skillId:'example',sourcePath:'/forged'}});assert.equal(calls.length,0);
 })().catch(error=>{console.error(error);process.exitCode=1});
+""")
+
+    def test_noop_pending_failure_and_duplicate_clicks_have_visible_row_feedback(self):
+        self.run_js(["skillPublishFeedback", "publishInventorySkill"], r"""
+const assert=require('node:assert/strict');
+let activeSkillPublishId='',executorAvailable=true,executorAllowPublish=true;
+const item={skill_id:'example'};let currentSkillInventoryModel={items:[item]};
+const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
+const skillRowPublishPlan=()=>({allowed:true,sourcePath:'/local/example'});
+const currentClientName=()=>'Mac',currentClientHelperName=()=>'helper';
+const rows=[],toasts=[],requests=[];let refreshes=0,confirms=0,mode='noop',release;
+const rememberSkillRowFeedback=(...v)=>rows.push(v),showToolActionToast=(...v)=>toasts.push(v),setReviewFeedback=()=>{},setExecutorStatus=()=>{},setExecutorButtons=()=>{},showExecutorOutput=()=>{},formatExecutorResult=JSON.stringify,executorErrorDetail=()=> 'unsafe';
+const showInventoryPublishGateHelp=()=>{};
+const refreshLocalWorkspace=async()=>refreshes++,refresh=async()=>refreshes++;
+const confirmSkillWrite=async()=>{confirms++;return true};
+async function fetchSkillPublishResult(endpoint) {
+ requests.push(endpoint);
+ if(mode==='hold')return new Promise(resolve=>release=resolve);
+ if(mode==='failure')throw new Error('server rejected');
+ if(mode==='uncertain'){const e=new Error('result unknown');e.publishResultUnknown=true;throw e}
+ if(mode==='noop')return {ok:true,safe_to_push:true,mode:'noop',uploaded_files:0,item:{plan_action:'noop'}};
+ return endpoint.endsWith('dry-run')?{ok:true,safe_to_push:true,mode:'dry_run'}:{ok:true,mode:'noop',uploaded_files:0};
+}
+(async()=>{
+ await publishInventorySkill(button);
+ assert.equal(requests.length,1);assert.equal(confirms,0);assert.equal(refreshes,2);
+ assert.ok(rows.some(v=>v[2].includes('无需更新')));assert.ok(toasts.some(v=>v[1].includes('无需更新')));
+ assert.equal(activeSkillPublishId,'');
+ mode='hold';let task=publishInventorySkill(button);await Promise.resolve();
+ assert.equal(activeSkillPublishId,'example');const before=requests.length;await publishInventorySkill(button);assert.equal(requests.length,before);
+ assert.ok(rows.at(-1)[2].includes('正在检查'));
+ release({safe_to_push:true,mode:'noop'});await task;assert.equal(activeSkillPublishId,'');
+ mode='failure';await publishInventorySkill(button);assert.equal(rows.at(-1)[1],'red');assert.ok(toasts.at(-1)[2].includes('server rejected'));
+ mode='uncertain';await publishInventorySkill(button);assert.equal(rows.at(-1)[1],'yellow');assert.equal(rows.at(-1)[2],'发布结果待确认');
+ mode='race';await publishInventorySkill(button);assert.ok(rows.at(-1)[2].includes('无需更新'));
+ assert.equal(rows.filter(v=>v[1]==='green'&&v[2].includes('已上传')).length,0);
+ await publishInventorySkill({dataset:{skillId:'example',sourcePath:'/stale'}});assert.equal(rows.at(-1)[2],'发布来源已变化');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+
+    def test_publish_timeout_keeps_unknown_result_distinct_from_precheck_timeout(self):
+        self.run_js(["fetchSkillPublishResult"], r"""
+const assert=require('node:assert/strict');const EXECUTOR_URL='http://example.invalid';
+const executorErrorDetail=p=>p.error;
+const fetch=async(url,options)=>new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';reject(e)}));
+(async()=>{
+ await assert.rejects(fetchSkillPublishResult('/api/local-skill/publish',{},5),e=>e.publishResultUnknown===true&&e.message.includes('避免重复发布'));
+ await assert.rejects(fetchSkillPublishResult('/api/local-skill/publish-dry-run',{},5),e=>e.publishResultUnknown===false&&e.message.includes('没有提交上传'));
+})().catch(e=>{console.error(e);process.exitCode=1});
 """)
