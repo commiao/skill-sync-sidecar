@@ -73,6 +73,23 @@ class UnifyTest(unittest.TestCase):
         self.fresh = self.central.parent / "fresh"
         self.links = [p.parent / "fresh" for p in (self.tool, self.other)]
 
+    def test_explicit_adoption_migrates_verified_local_only_source_and_keeps_backup(self):
+        from skill_sync_sidecar.operator_executor import publish_selected_tool_skill
+        self.new_source()
+        local = self.root / "local-only/fresh"
+        local.parent.mkdir()
+        self.source.rename(local)
+        (local / "_skillhub_meta.json").write_text('{"source":"marketplace"}')
+        self.links[0].symlink_to(local, target_is_directory=True)
+        with patch("skill_sync_sidecar.operator_executor._local_publish_remote", return_value=(self.remote, "")), \
+                patch("skill_sync_sidecar.operator_executor.configured_base_record", return_value=None):
+            receipt = publish_selected_tool_skill(self.links[0], yes=True, allow_local_writes=True, adopt_marketplace=True)
+        self.assertTrue(receipt["distribution"]["ok"], receipt)
+        for path in [local, *self.links]:
+            self.assertTrue(path.is_symlink() and path.samefile(self.fresh))
+        backup = Path(receipt["distribution"]["backup_path"])
+        self.assertTrue((backup / "local-only/fresh/SKILL.md").is_file())
+
     def test_first_upload_stages_only_the_uploaded_skill_and_links_it(self):
         from skill_sync_sidecar.protect import is_readonly
         self.new_source()

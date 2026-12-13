@@ -15,6 +15,7 @@ from .config import ConfigError, configured_local_root
 from .approved_push import _assert_remote_matches_cache, _build_merged_snapshot, _snapshot_id, _write_sync_base_record
 from .model import SkillFile, SkillRecord
 from .plugin_source import plugin_source
+from .publication_policy import publication_policy
 from .tool_source import tool_owner
 from .project_tools import project_tool_root
 from .remote import Remote, build_upload_plan, upload_snapshot
@@ -25,6 +26,10 @@ from .sync_state import build_sync_status
 
 
 class LocalSkillError(RuntimeError):
+    pass
+
+
+class PublicationDenied(LocalSkillError):
     pass
 
 
@@ -104,6 +109,11 @@ def analyze_local_skill(
         )
     selected = _selected_tool_targets(tool_targets, tool_ids)
     target_items = [_target_status(source, skill_id, manifest_data, record.content_hash, desired_hash, target) for target in selected]
+    policy = publication_policy(record)
+    if policy:
+        for item in target_items:
+            if item["tool_id"] == "sidecar":
+                item.update(allowed=False, action="skip", reason="此来源不自动纳入同步仓库")
     risk = _risk_summary(record, source)
     if risk.get("level") == "error":
         for item in target_items:
@@ -119,6 +129,7 @@ def analyze_local_skill(
         "source_path": str(source),
         "plugin": plugin_source(source),
         "managed_by": tool_owner(source),
+        "publication_policy": policy,
         "skill_id": skill_id,
         "name": manifest_data.get("name"),
         "description": manifest_data.get("description"),
@@ -179,6 +190,13 @@ def install_local_skill(
     return result
 
 
+def check_publication_policy(analysis: dict, adopt_marketplace: bool) -> None:
+    if analysis.get("publication_policy") == "personal":
+        raise PublicationDenied("个人私有 Skill 仅供本机使用，不能发布到共享仓库")
+    if analysis.get("publication_policy") == "marketplace" and not adopt_marketplace:
+        raise PublicationDenied("市场安装的 Skill 请在当前设备列表中主动选择纳入仓库")
+
+
 def publish_local_skill(
     local_root: Path,
     remote_snapshot_dir: Path,
@@ -190,6 +208,7 @@ def publish_local_skill(
     base_record_out: Optional[Path] = None,
     record_base: bool = True,
     on_first_publish: Optional[Callable[[dict, str, str], dict]] = None,
+    adopt_marketplace: bool = False,
     yes: bool = False,
 ) -> dict:
     normalized = str(skill_id).strip()
@@ -207,6 +226,13 @@ def publish_local_skill(
     if local_risk.get("level") == "error":
         raise LocalSkillError(f"risk check failed; shared-library save is blocked for: {normalized}")
     analysis = analyze_local_skill(local_skill_dir)
+    check_publication_policy(analysis, adopt_marketplace)
+    if adopt_marketplace:
+        if analysis["publication_policy"] != "marketplace":
+            raise LocalSkillError("市场来源已变化，请重新检查")
+        index = json.loads((remote_snapshot_dir / "index.json").read_text(encoding="utf-8"))
+        if any(entry.get("skill_id") == normalized for entry in index["skills"]):
+            raise LocalSkillError("仓库已有同名 Skill，不能用市场安装版本覆盖")
     with TemporaryDirectory(prefix="skill-sync-local-skill-publish-") as tmp:
         isolated_root = Path(tmp) / "selected-skill"
         isolated_skill = isolated_root / normalized
@@ -217,7 +243,10 @@ def publish_local_skill(
         )
         # A local tool root can contain nested packages with the same skill id.
         # For a single-skill save, inspect and package only the explicitly chosen directory.
-        status = build_sync_status(isolated_root, remote_snapshot_dir, last_applied_record, local_skill_ids={normalized})
+        status = build_sync_status(
+            isolated_root, remote_snapshot_dir, last_applied_record,
+            local_skill_ids={normalized}, adopt_marketplace=adopt_marketplace,
+        )
         plan = build_sync_plan(status, allow_new=True, writer_policy="push-pull")
         item = next((dict(value) for value in plan.get("items", []) if value.get("skill_id") == normalized), None)
         if item is None:

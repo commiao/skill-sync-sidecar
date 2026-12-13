@@ -165,7 +165,8 @@ def execute_sync_apply(
     upload_result = None
     base_record_path = None
     if push_count and remote is not None:
-        upload_result = _push_local_snapshot(local_root, remote, remote_prefix, push_skill_ids)
+        local_only = {item["skill_id"] for item in preview["items"] if item["status_action"] == "local_only"}
+        upload_result = _push_local_snapshot(local_root, remote, remote_prefix, push_skill_ids, local_only)
         base_record_path = _write_sync_base_record(local_root, upload_result["snapshot_index"], remote_prefix)
 
     elif pull_count or any(item["status_action"] in {"already_converged", "same_without_base"} for item in preview["items"]):
@@ -279,10 +280,15 @@ def _assert_remote_matches_cache(remote: Remote, remote_prefix: str, remote_snap
         raise SyncApplyError("remote changed since the local cache was pulled; refresh pull-cache before pushing")
 
 
-def _push_local_snapshot(local_root: Path, remote: Remote, remote_prefix: str, push_skill_ids: Optional[Set[str]] = None) -> Dict[str, object]:
+def _push_local_snapshot(local_root: Path, remote: Remote, remote_prefix: str, push_skill_ids: Optional[Set[str]] = None,
+                         local_only: Optional[Set[str]] = None) -> Dict[str, object]:
     with TemporaryDirectory(prefix="skill-sync-push-snapshot-") as tmp:
         snapshot_dir = Path(tmp) / "snapshot"
-        index = write_snapshot(scan_roots([f"cc-switch={local_root}"]), snapshot_dir, _timestamp_id())
+        summary = scan_roots([f"cc-switch={local_root}"])
+        # The index is uploaded even for a selective push. Keep local-only entries out of it.
+        if local_only:
+            summary.skills = [skill for skill in summary.skills if skill.skill_id not in local_only]
+        index = write_snapshot(summary, snapshot_dir, _timestamp_id())
         include_paths = _archive_paths_for_skill_ids(index, push_skill_ids) if push_skill_ids else None
         plan = upload_snapshot(
             snapshot_dir,

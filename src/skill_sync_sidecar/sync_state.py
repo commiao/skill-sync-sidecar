@@ -7,6 +7,7 @@ from typing import Dict, Iterable, List, Optional
 from zipfile import ZipFile
 
 from .model import SkillFile
+from .publication_policy import publication_policy
 from .scanner import hash_skill_files, is_excluded, iter_skill_files, parse_skill_manifest, scan_roots, sha256_file
 
 
@@ -39,6 +40,7 @@ def build_sync_status(
     source_name: str = "local",
     local_overrides: Optional[Path] = None,
     local_skill_ids: Optional[Iterable[str]] = None,
+    adopt_marketplace: bool = False,
 ) -> Dict[str, object]:
     local_root = local_root.expanduser()
     local = _local_entries_by_skill_id(local_root, source_name, local_skill_ids=local_skill_ids)
@@ -54,6 +56,7 @@ def build_sync_status(
             remote.get(skill_id),
             overrides.get(skill_id),
             remote_snapshot_dir,
+            adopt_marketplace and local_skill_ids is not None,
         )
         for skill_id in sorted(set(base) | set(local) | set(remote))
     ]
@@ -80,8 +83,14 @@ def _classify_skill_with_override(
     remote: Optional[dict],
     override: Optional[LocalOverride],
     remote_snapshot_dir: Path,
+    adopt_marketplace: bool = False,
 ) -> SyncStateItem:
     item = _classify_skill(skill_id, base, local, remote)
+    policy = (local or {}).get("publication_policy")
+    if policy == "personal" or (policy == "marketplace" and not remote and not adopt_marketplace):
+        return _item(skill_id, "conflict" if remote else "local_only",
+                     item.base_hash, item.local_hash, item.remote_hash,
+                     "private skill cannot be shared" if policy == "personal" else "marketplace adoption required")
     if override and override.local_only and local and not remote:
         return _item(
             skill_id,
@@ -179,6 +188,7 @@ def _local_entries_by_skill_id(local_root: Path, source_name: str, local_skill_i
                 "content_hash": skill.content_hash,
                 "risk_level": skill.risk_level,
                 "path": str(skill.path),
+                "publication_policy": publication_policy(skill),
             }
             for skill in summary.skills
             if not selected or skill.skill_id in selected

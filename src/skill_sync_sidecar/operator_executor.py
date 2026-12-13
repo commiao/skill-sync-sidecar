@@ -30,7 +30,10 @@ from .config import (
     configured_remote_snapshot,
     load_webdav_settings,
 )
-from .local_skill import LocalSkillError, analyze_local_skill, install_local_skill, publish_local_skill, default_local_tool_targets
+from .local_skill import (
+    LocalSkillError, PublicationDenied, analyze_local_skill, check_publication_policy,
+    default_local_tool_targets, install_local_skill, publish_local_skill,
+)
 from .tool_registry import ToolRegistryError, ToolRegistryConflict, get_tool_registry, update_tool_registry, managed_tool_roots, assert_tool_not_removed
 from .legacy_skillshub_migration import (
     LegacySkillshubMigrationError,
@@ -394,16 +397,23 @@ def local_publish_root_for_source(source_path: Path, skill_id: str) -> Path:
 _tool_publish_lock = Lock()
 
 
-def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_writes: bool = False) -> dict:
+def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_writes: bool = False,
+                                adopt_marketplace: bool = False) -> dict:
     from .unify import distribute_first_publish
 
     analysis = analyze_local_skill(source)
+    check_publication_policy(analysis, adopt_marketplace)
     if analysis.get("managed_by"):
         raise LocalSkillError("工具托管的 Skill 请通过所属工具更新，不能单独发布")
     if (analysis.get("plugin") or {}).get("kind") == "managed":
         raise LocalSkillError("插件托管的 Skill 请通过所属插件更新，不能单独发布")
     skill_id = analysis["skill_id"]
     local_root = local_publish_root_for_source(source, skill_id)
+
+    def distribute(merged, name, digest):
+        adopted = Path(analysis["source_path"]) if adopt_marketplace else None
+        return distribute_first_publish(merged, name, digest, adopted=adopted)
+
     remote, prefix = _local_publish_remote()
     with _tool_publish_lock, TemporaryDirectory(prefix="skill-sync-tool-publish-") as tmp:
         snapshot = Path(tmp)
@@ -413,7 +423,8 @@ def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_
         return publish_local_skill(
             local_root, snapshot, skill_id, remote, remote_prefix=prefix,
             last_applied_record=configured_base_record(), record_base=False, yes=yes,
-            on_first_publish=distribute_first_publish if allow_local_writes else None,
+            adopt_marketplace=adopt_marketplace,
+            on_first_publish=distribute if allow_local_writes else None,
         )
 
 
@@ -1012,7 +1023,10 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish-dry-run":
-                    result = publish_selected_tool_skill(_payload_path(payload), allow_local_writes=allow_local_writes)
+                    result = publish_selected_tool_skill(
+                        _payload_path(payload), allow_local_writes=allow_local_writes,
+                        adopt_marketplace=payload.get("adopt_marketplace") is True,
+                    )
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish":
@@ -1023,7 +1037,10 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     if confirm != "PUBLISH":
                         self._send_json(400, {"ok": False, "error": "confirm must be PUBLISH"})
                         return
-                    result = publish_selected_tool_skill(_payload_path(payload), yes=True, allow_local_writes=allow_local_writes)
+                    result = publish_selected_tool_skill(
+                        _payload_path(payload), yes=True, allow_local_writes=allow_local_writes,
+                        adopt_marketplace=payload.get("adopt_marketplace") is True,
+                    )
                     self._send_json(200, result)
                     return
                 if path == "/api/legacy-skillshub-migration":
@@ -1041,6 +1058,8 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     self._send_json(200 if result["ok"] and refresh["ok"] else 500, result)
                     return
                 self._send_json(404, {"ok": False, "error": "not found"})
+            except PublicationDenied as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
             except ToolRegistryConflict as exc:
                 self._send_json(409, {"ok": False, "error": str(exc)})
             except ToolRegistryError as exc:
