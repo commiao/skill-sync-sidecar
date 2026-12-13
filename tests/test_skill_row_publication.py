@@ -134,7 +134,7 @@ const refresh=async()=>{
  if(listRefreshed)item.central={state:'published',content_hash:'new'};
  reconcileSkillPublications({items:[item]},listRefreshed?'snapshot-new':'old');
 };
-const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new',item:{local_hash:'new'}})}};
+const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true,safe_to_push:safe,distribution:url.endsWith('/publish')?{ok:false,conflicts:['cursor']}:{planned:true},mode:url.endsWith('/publish')?'publish':'dry_run',uploaded_files:2,snapshot_id:'snapshot-new',item:{local_hash:'new'}})}};
 const button={dataset:{skillId:'example',sourcePath:'/local/example'}};
 const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
 (async()=>{
@@ -143,6 +143,7 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  assert.equal($('skill-install-confirm-label').textContent,'输入 PUBLISH 确认发布');
  assert.equal($('skill-install-confirm-word').placeholder,'PUBLISH');assert.equal($('skill-install-confirm-submit').textContent,'确认发布');
  assert.ok($('skill-install-confirm-detail').innerHTML.includes('/local/example'));
+ assert.ok($('skill-install-confirm-detail').innerHTML.includes('只读正本'));
  const input=$('skill-install-confirm-word'),form=$('skill-install-confirm-form');
  input.value='INSTALL';input.oninput();form.onsubmit(event);assert.equal(calls.length,1);assert.equal(dialog.open,true);
  $('skill-install-confirm-cancel').onclick();await task;assert.equal(calls.length,1);assert.equal(refreshes,0);
@@ -150,6 +151,7 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  assert.equal(calls.length,2);assert.ok(calls[1][0].endsWith('/api/local-skill/publish'));
  assert.deepEqual(calls[1][1],{path:'/local/example',confirm:'PUBLISH'});assert.equal(refreshes,2);
  assert.ok(feedback.at(-1)[2].includes('仓库已确认本次发布内容'));assert.ok(skillRowPublicationStatus(item).includes('版本一致'));
+ assert.equal(feedback.at(-1)[1],'yellow');assert.ok(feedback.at(-1)[3].includes('cursor'));
  item.central={state:'unpublished'};listRefreshed=false;
  task=publishInventorySkill(button);await tick();input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
  assert.equal(feedback.at(-1)[1],'yellow');assert.ok(feedback.at(-1)[2].includes('等待仓库确认'));

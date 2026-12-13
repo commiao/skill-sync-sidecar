@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from .protect import copy_tree_writable, remove_path
 from .config import ConfigError, configured_local_root
@@ -183,6 +183,7 @@ def publish_local_skill(
     last_applied_record: Optional[Path] = None,
     base_record_out: Optional[Path] = None,
     record_base: bool = True,
+    on_first_publish: Optional[Callable[[dict, str, str], dict]] = None,
     yes: bool = False,
 ) -> dict:
     normalized = str(skill_id).strip()
@@ -234,6 +235,9 @@ def publish_local_skill(
             label=_snapshot_id("local-skill-publish"),
         )
         include_paths = set(merged["approved_archive_paths"])
+        distribution = None
+        if on_first_publish and item["plan_action"] == "push_new" and analysis["scope"] == "global":
+            distribution = {"planned": True}
         if yes:
             _assert_remote_matches_cache(remote, remote_prefix, remote_snapshot_dir)
             upload_plan = upload_snapshot(
@@ -253,6 +257,13 @@ def publish_local_skill(
                 )
             uploaded_files = len(upload_plan.files)
             uploaded_bytes = upload_plan.total_bytes
+            if distribution:
+                # Materialize the exact archive that was uploaded, never re-import a mutable tool source.
+                try:
+                    distribution = on_first_publish(merged, normalized, item["local_hash"])
+                except Exception as exc:
+                    # The remote write has already committed. Preserve its receipt and prevent a second PUT.
+                    distribution = {"ok": False, "error": str(exc)}
         else:
             full_plan = build_upload_plan(merged["snapshot_dir"])
             upload_files = [
@@ -276,6 +287,7 @@ def publish_local_skill(
             "snapshot_total": merged["snapshot_index"].get("total"),
             "uploaded_files": uploaded_files,
             "uploaded_bytes": uploaded_bytes,
+            "distribution": distribution,
             "remote_prefix": remote_prefix,
             "base_record_path": base_record_path,
         }
