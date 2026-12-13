@@ -288,6 +288,9 @@ def build_dashboard_status(config: DashboardConfig) -> dict:
             device_tools,
             central_skills=_central_snapshot_skill_items(config.remote_snapshot),
             blocked_items=blocked_items,
+            ownership_catalog=_load_skill_ownership_catalog(
+                config.local_root.expanduser().parent / "skill-ownership.json"
+            ),
         ),
     }
     return status

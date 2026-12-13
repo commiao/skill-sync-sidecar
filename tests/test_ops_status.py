@@ -1095,6 +1095,41 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertEqual(status["sync_plan"]["blocked_items"][0]["category"], "writer_policy")
             self.assertIn("approved-push", status["sync_plan"]["blocked_items"][0]["recommendation"])
 
+    @patch("skill_sync_sidecar.dashboard._safe_hub_import_diagnosis", return_value={})
+    def test_local_and_gateway_use_the_same_reviewed_sources(self, _diagnosis):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skills = root / "local" / "skills"
+            snapshot = root / "remote"
+            cache = RemoteSnapshotCache(FileRemote(snapshot), "", root / "gateway" / "cache", 3600)
+            self._write_skill(skills / "demo", "Demo", "Demo skill")
+            index = write_snapshot(scan_roots([f"cc-switch={skills}"]), snapshot, "snap-1")
+            config = DashboardConfig(local_root=skills, remote_snapshot=snapshot)
+            entry = {"skill_id": "demo", "content_hash": index["skills"][0]["content_hash"],
+                     "ownership": "third-party", "source": "Reviewed bundle"}
+            cache.cache_dir.parent.mkdir(parents=True)
+            with patch("skill_sync_sidecar.dashboard.build_device_tool_status", return_value=[]):
+                for expected, payload in (
+                    ("missing", None),
+                    ("loaded", {"version": 1, "entries": [entry]}),
+                    ("loaded", {"version": 1, "entries": [dict(entry, content_hash="0" * 64)]}),
+                    ("invalid", {"version": 1, "entries": [None]}),
+                ):
+                    if payload is not None:
+                        for base in (skills.parent, cache.cache_dir.parent):
+                            (base / "skill-ownership.json").write_text(json.dumps(payload))
+                    local = build_dashboard_status(config)["dashboard"]["skill_inventory"]
+                    gateway = build_gateway_status(cache)["dashboard"]["skill_inventory"]
+                    self.assertEqual(local["ownership_catalog"]["state"], expected)
+                    self.assertEqual(local["ownership_catalog"], gateway["ownership_catalog"])
+                    for inventory in (local, gateway):
+                        item = next(i for i in inventory["items"] if i["skill_id"] == "demo")
+                        evidence = item.get("ownership_evidence", [])
+                        self.assertEqual([e["source"] for e in evidence],
+                                         ["Reviewed bundle"] if payload and payload["entries"] == [entry] else [])
+            self.assertEqual(index["skills"][0]["content_hash"],
+                             scan_roots([f"cc-switch={skills}"]).skills[0].content_hash)
+
     def test_dashboard_status_reuses_ops_status_model(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
