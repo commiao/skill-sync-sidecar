@@ -19,7 +19,7 @@ class SkillRowPublicationTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_remote_status_and_publish_sources_respect_location_scope_and_versions(self):
-        self.run_js(["skillRowPublishPlan", "skillRowPublicationStatus", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
+        self.run_js(["bulkPublishCandidates", "skillRowPublishPlan", "skillRowPublicationStatus", "skillPublication", "macPublishSourcePath", "skillInstallationPairs", "inventoryDeviceKey"], r"""
 const assert = require('node:assert/strict');
 const pendingSkillPublications=new Map();
 const text=v=>v==null||v===''?'-':String(v),escapeHtml=v=>String(v).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
@@ -70,7 +70,24 @@ const homonym={...changed,installations:[{...copy('sidecar','old','/gstack/revie
 assert.equal(skillPublication(homonym).kind,'published');
 assert.ok(skillRowPublicationStatus(homonym).includes('Cursor 内置同名 Skill，非历史副本'));
 assert.equal(skillRowPublishPlan(homonym).allowed,false);
-assert.equal(skillRowPublishPlan({...item,installations:[builtin]}).allowed,false);
+const fresh={...item,skill_id:'automate',installations:[{...builtin,path:'/skills-cursor/automate'}]};
+assert.equal(skillRowPublishPlan(fresh).sourcePath,'/skills-cursor/automate');
+assert.ok(skillRowPublicationStatus(fresh).includes('发布到远程仓库'));
+assert.deepEqual(bulkPublishCandidates([fresh,homonym]),[fresh]);
+const saved={...fresh,central:{state:'published',content_hash:'other'}};
+assert.ok(skillRowPublicationStatus(saved).includes('版本一致'));
+assert.ok(!skillRowPublicationStatus(saved).includes('内置同名'));
+assert.equal(skillRowPublishPlan(saved).allowed,false);
+assert.equal(macPublishSourcePath(fresh,false),'');
+assert.equal(macPublishSourcePath({...fresh,installations:[builtin,copy('qoder','local','/user/automate')]}),'/user/automate');
+assert.equal(macPublishSourcePath({...fresh,central:{state:'published'}}),'');
+assert.equal(skillRowPublishPlan({...fresh,installations:[{...builtin,path:''}]}).allowed,false);
+assert.equal(skillRowPublishPlan({...fresh,scope:'device-private'}).allowed,false);
+assert.equal(skillRowPublishPlan({...fresh,installations:[{...builtin,device_id:'nas'}]}).allowed,false);
+pendingSkillPublications.set('automate',{});
+assert.equal(skillRowPublishPlan(fresh).allowed,false);
+assert.deepEqual(bulkPublishCandidates([fresh]),[]);
+pendingSkillPublications.clear();
 const otherSource={...verified,central:{...verified.central,provenance:{repository:'other'}}};
 assert.ok(skillRowPublicationStatus(otherSource).includes('最新版待核实'));
 const published={...mixed,installations:[packaged]};

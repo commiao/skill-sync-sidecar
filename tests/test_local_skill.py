@@ -228,6 +228,33 @@ class LocalSkillTest(unittest.TestCase):
             self.assertIn("demo", {skill["skill_id"] for skill in index["skills"]})
             self.assertIn("existing", {skill["skill_id"] for skill in index["skills"]})
 
+    def test_cursor_builtin_can_only_publish_a_new_skill(self):
+        from skill_sync_sidecar.operator_executor import publish_selected_tool_skill
+
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            original = home / ".cursor/skills-cursor/automate"
+            self._write_skill(original, "automate")
+            self._write_skill(home / "canonical/review", "review")
+            write_snapshot(scan_roots([f"canonical={home / 'canonical'}"]), home / "snapshot", "base")
+            remote = FileRemote(home / "remote")
+            upload_snapshot(home / "snapshot", remote)
+            before = remote.get_bytes("index.json")
+            with mock.patch.object(Path, "home", return_value=home), \
+                    mock.patch("skill_sync_sidecar.operator_executor._local_publish_remote", return_value=(remote, "")), \
+                    mock.patch("skill_sync_sidecar.operator_executor.configured_base_record", return_value=None):
+                self.assertEqual(publish_selected_tool_skill(original)["item"]["plan_action"], "push_new")
+                self.assertEqual(remote.get_bytes("index.json"), before)
+                result = publish_selected_tool_skill(original, yes=True)
+                self.assertEqual(result["mode"], "publish")
+                self.assertFalse((original / "manifest.json").exists())
+                after = remote.get_bytes("index.json")
+                self.assertEqual({s["skill_id"] for s in json.loads(after)["skills"]}, {"review", "automate"})
+                self._write_skill(original, "automate", "changed")
+                with self.assertRaisesRegex(LocalSkillError, "同名"):
+                    publish_selected_tool_skill(original / "SKILL.md", yes=True)
+                self.assertEqual(remote.get_bytes("index.json"), after)
+
     def test_consecutive_dashboard_uploads_survive_daemon_sync_and_retry(self):
         from skill_sync_sidecar.approved_push import _write_sync_base_record
         from skill_sync_sidecar.daemon import _record_successful_base
