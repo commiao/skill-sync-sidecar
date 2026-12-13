@@ -52,7 +52,8 @@ def _build_locked(local_root, remote_snapshot_dir, out_dir, last_applied_record)
     with TemporaryDirectory(prefix="skill-sync-tombstone-stage-") as tmp:
         staged_by_skill_id = {}
         if any(item["remote_hash"] for item in pending):
-            stage_index = stage_snapshot(remote_snapshot_dir, Path(tmp), clean=True)
+            stage_index = stage_snapshot(remote_snapshot_dir, Path(tmp), clean=True,
+                                          skill_ids={i["skill_id"] for i in pending})
             staged_by_skill_id = {str(skill["skill_id"]): dict(skill) for skill in stage_index.get("skills", [])}
         for item in pending:
             tombstones.append(_write_tombstone(dict(item), local_root, remote_snapshot_dir,

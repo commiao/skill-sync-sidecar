@@ -74,7 +74,7 @@ def run_sync_daemon(
             cycle = _cycle_summary(result)
         except Exception as exc:
             cycle = _cycle_error_summary(exc)
-        # 同步出错时正本状态不确定，不扇出；blocked / dry_run 表示这轮没写正本，它仍是一致的
+        # 同步出错时正本状态不确定，不扇出；OpenClaw blocked 周期可能已安全拉取部分条目
         if fanout is not None and cycle["status"] in {"complete", "blocked", "dry_run"}:
             cycle["fanout"] = fanout()
         count += 1
@@ -137,9 +137,11 @@ def _write_state_file(state_file: Optional[Path], payload: Dict[str, object]) ->
 
 
 def _record_successful_base(result: Dict[str, object], base_record_file: Optional[Path]) -> Optional[Path]:
-    if result.get("status") != "complete":
-        return None
     apply_result = result.get("apply_result")
+    if result.get("status") != "complete":
+        if not (result.get("status") == "blocked" and isinstance(apply_result, dict)
+                and apply_result.get("mode") == "openclaw-pull"):
+            return None
     if not isinstance(apply_result, dict):
         return None
 
@@ -165,13 +167,20 @@ def _record_successful_base(result: Dict[str, object], base_record_file: Optiona
 
 def _cycle_summary(result: Dict[str, object]) -> Dict[str, object]:
     plan = result["sync_plan"]
+    applied = result.get("apply_result") or {}
+    details = {}
+    if applied.get("mode") == "openclaw-pull":
+        details = {"out_of_scope": applied["out_of_scope"], "failed": applied["failed"],
+                   "receipts": applied["receipts"], "report_errors": applied["report_errors"]}
     return {
+        **details,
         "status": result["status"],
         "reason": result["reason"],
         "snapshot_id": result["snapshot_id"],
         "summary": plan["summary"],
         "blocked": plan["blocked"],
-        "conflicts": result["conflicts"]["total_conflicts"] if result.get("conflicts") else 0,
+        "conflicts": (sum(i["status_action"] == "conflict" for i in plan["items"]) if details
+                      else result["conflicts"]["total_conflicts"] if result.get("conflicts") else 0),
         "tombstones": result["tombstones"]["total_tombstones"] if result.get("tombstones") else 0,
         "applied": result["apply_result"]["applied"] if result.get("apply_result") else 0,
         "uploaded": result["apply_result"]["uploaded"] if result.get("apply_result") else 0,

@@ -346,7 +346,12 @@ def _apply_item(item: Dict[str, object], apply_id: str) -> Dict[str, object]:
     source = Path(str(item["source_path"]))
     target = Path(str(item["target_path"]))
     backup = Path(str(item["backup_path"]))
-    if not source.is_dir():
+    manifest_only = item.get("action") == "replace_manifest"
+    if manifest_only:
+        if (source.name != "manifest.json" or target.name != source.name or not source.is_file()
+                or target.is_symlink() or target.is_dir()):
+            raise ApplyError("unsafe manifest replacement")
+    elif not source.is_dir():
         raise ApplyError(f"staged source is not a directory: {source}")
 
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -354,7 +359,7 @@ def _apply_item(item: Dict[str, object], apply_id: str) -> Dict[str, object]:
     if temp_target.exists():
         raise ApplyError(f"temporary target already exists: {temp_target}")
     link = None
-    if os.name == "posix" and item.get("scope") == "global":
+    if not manifest_only and os.name == "posix" and item.get("scope") == "global":
         from .fanout import link_source_for_install
         link = link_source_for_install(target, source)
     if link:
@@ -372,7 +377,8 @@ def _apply_item(item: Dict[str, object], apply_id: str) -> Dict[str, object]:
             _copy_path(target, backup)
             backup_written = True
 
-        _remove_path(target)
+        if not manifest_only:
+            _remove_path(target)
         temp_target.replace(target)
     except Exception:
         if had_existing and backup.exists() and not target.exists():

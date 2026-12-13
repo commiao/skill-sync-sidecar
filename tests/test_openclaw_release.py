@@ -31,6 +31,7 @@ class OpenClawReleaseTest(unittest.TestCase):
         backup = promote(self.release, self.runtime, self.units, self.runner, wait=False)
         self.assertEqual((self.runtime / 'current').resolve(), self.release)
         self.assertIn(str(self.runtime / 'current/src'), target.read_text())
+        self.assertIn("Environment=SKILL_SYNC_OPENCLAW_PULL=1", target.read_text())
         rollback(backup, self.runner)
         self.assertEqual((self.runtime / 'current').resolve(), self.old)
         self.assertEqual(target.read_text(), 'previous dropin')
