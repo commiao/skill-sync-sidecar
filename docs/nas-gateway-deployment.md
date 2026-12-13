@@ -370,7 +370,11 @@ conflicting declarations remain unknown. A tool installation or repository
 publication alone is not evidence of authorship. This interface does not infer
 self ownership from an account name or a Skill name and does not rewrite manifests.
 
-The read-only Gateway can also use a private reviewed source catalog at
+The local dashboard and Gateway use the same optional, version-bound private
+catalog. Install identical reviewed copies on each host. The local dashboard
+reads `<local-root>/../skill-ownership.json`, next to the canonical Skill root.
+Keep this file outside the Skill tree. It is never included in a Skill upload.
+The read-only Gateway reads the catalog at
 `<cache-dir>/../skill-ownership.json` (`/cache/skill-ownership.json` with the example
 Compose). Keep its authoritative copy and review evidence in a private operations
 repository; never commit a personal inventory into the public source repository.
