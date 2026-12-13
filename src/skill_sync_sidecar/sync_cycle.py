@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Dict, Optional
+from zipfile import BadZipFile
 
 from .protect import remove_path
 from .blocked_report import build_blocked_report
 from .conflicts import build_conflict_packages
 from .remote import Remote, download_snapshot
+from .stage import StageError
 from .sync_apply import execute_sync_apply
 from .sync_plan import build_sync_plan
 from .sync_state import build_sync_status
@@ -37,8 +40,21 @@ def run_sync_cycle(
     snapshot_index = download_snapshot(remote, cache_dir, remote_prefix)
     status = build_sync_status(local_root, cache_dir, last_applied_record)
     plan = build_sync_plan(status, allow_new=allow_new, allow_delete=allow_delete, writer_policy=writer_policy)
-    conflicts = _build_conflicts_if_needed(status, local_root, cache_dir, work_dir, last_applied_record)
-    tombstones = _build_tombstones_if_needed(status, local_root, cache_dir, work_dir, last_applied_record)
+    independent = (os.environ.get("SKILL_SYNC_OPENCLAW_PULL") == "1"
+                   and target == "mixed-scope-root" and writer_policy == "pull-only")
+    report_errors = {}
+
+    def report(name, build):
+        try:
+            return build(status, local_root, cache_dir, work_dir, last_applied_record)
+        except (StageError, BadZipFile, ValueError, OSError) as exc:
+            if not independent:
+                raise
+            report_errors[name] = str(exc)
+            return None
+
+    conflicts = report("conflicts", _build_conflicts_if_needed)
+    tombstones = report("tombstones", _build_tombstones_if_needed)
     blocked_report = _write_blocked_report(
         plan,
         local_root,
@@ -53,7 +69,14 @@ def run_sync_cycle(
 
     apply_result = None
     cycle_status = "dry_run" if dry_run else "blocked"
-    if not dry_run and plan["blocked"] == 0 and delete_actions == 0 and not conflicts:
+    if independent:
+        from .openclaw_pull import pull_openclaw
+        apply_result = pull_openclaw(local_root, cache_dir, snapshot_index, plan,
+                                     remote_prefix, backup_root, dry_run)
+        apply_result["report_errors"] = report_errors
+        if not dry_run and not (plan["blocked"] or report_errors or delete_actions or apply_result["failed"]):
+            cycle_status = "complete"
+    elif not dry_run and plan["blocked"] == 0 and delete_actions == 0 and not conflicts:
         apply_result = execute_sync_apply(
             local_root,
             cache_dir,
@@ -84,7 +107,10 @@ def run_sync_cycle(
         "blocked_report": blocked_report,
         "delete_actions": delete_actions,
         "apply_result": apply_result,
-        "reason": _reason(dry_run, plan, conflicts, tombstones, delete_actions),
+        "reason": ("OpenClaw review report incomplete" if report_errors else
+                   "some OpenClaw pulls failed verification or installation"
+                   if apply_result and apply_result.get("failed")
+                   else _reason(dry_run, plan, conflicts, tombstones, delete_actions)),
     }
 
 

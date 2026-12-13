@@ -218,6 +218,21 @@ SKILL_SYNC_NAS_HTML_CHECKS='dashboard-sidebar,skills-hub-header,selectSkillsHubV
   scripts/verify-nas-gateway-deploy.sh <commit>
 ```
 
+## OpenClaw pull-only deployment
+
+Use the verified main commit with `scripts/release-openclaw.sh`. Its service drop-in
+enables `SKILL_SYNC_OPENCLAW_PULL=1` for the pull-only mixed root. Only global
+packages targeting OpenClaw are eligible. The root has no project binding.
+Local changes, conflicts, other targets, protected installations and deletions
+remain untouched. New installs still require the service's allow-new setting.
+
+A blocked cycle may now have successful installs. Check the per-skill receipts,
+failed pulls, report errors and out-of-scope list, then compare the next plan
+against the persisted per-skill bases. Only verified installs or already equal
+versions advance. The release backup restores service settings and code.
+To undo content changes, pause the sync service, check for subsequent edits,
+roll back the affected receipts and restore their prior bases before resuming.
+
 ## GitHub Publish
 
 Prerequisites:

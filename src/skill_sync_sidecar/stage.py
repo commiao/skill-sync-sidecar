@@ -27,7 +27,7 @@ class StagedSkill:
     file_count: int
 
 
-def stage_snapshot(snapshot_dir: Path, output_dir: Path, clean: bool = False) -> Dict[str, object]:
+def stage_snapshot(snapshot_dir: Path, output_dir: Path, clean: bool = False, *, skill_ids=None) -> Dict[str, object]:
     index_path = snapshot_dir / "index.json"
     if not index_path.exists():
         raise StageError(f"snapshot has no index.json: {snapshot_dir}")
@@ -39,7 +39,8 @@ def stage_snapshot(snapshot_dir: Path, output_dir: Path, clean: bool = False) ->
         shutil.rmtree(stage_root)
     stage_root.mkdir(parents=True, exist_ok=True)
 
-    staged = [stage_skill(snapshot_dir, stage_root, skill) for skill in index.get("skills", [])]
+    staged = [stage_skill(snapshot_dir, stage_root, skill) for skill in index.get("skills", [])
+              if skill_ids is None or skill.get("skill_id") in skill_ids]
     stage_index = {
         "protocol_version": index.get("protocol_version", 0),
         "snapshot_id": snapshot_id,

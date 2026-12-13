@@ -30,7 +30,8 @@ def build_conflict_packages(
     with TemporaryDirectory(prefix="skill-sync-conflict-stage-") as tmp:
         staged_by_skill_id = {}
         if conflicts:
-            stage_index = stage_snapshot(remote_snapshot_dir, Path(tmp), clean=True)
+            stage_index = stage_snapshot(remote_snapshot_dir, Path(tmp), clean=True,
+                                          skill_ids={i["skill_id"] for i in conflicts})
             staged_by_skill_id = {str(skill["skill_id"]): dict(skill) for skill in stage_index.get("skills", [])}
 
         for item in conflicts:
