@@ -135,6 +135,23 @@ python3 -m skill_sync_sidecar local-skill-install \
   --dry-run
 ```
 
+### Local publication policy
+
+The current-device list separates personal and marketplace installations from
+unpublished skills. These labels describe sharing, independently of authorship.
+A skill with `"scope": "personal"` in `manifest.json` stays on this device.
+The executor blocks publication, including requests through a tool symlink.
+A matching project name or a location under `local-only` alone does not set this policy.
+
+For marketplace packages, the scanner recognizes `"source": "marketplace"`
+in `_skillhub_meta.json` or `provenance.source` set to `marketplace` in
+`manifest.json`. Personal scope takes precedence. Bulk publication skips both
+categories. To share a new marketplace skill, choose **市场安装 → 纳入仓库**
+and review the single-skill preview before confirming. For the CLI, pass
+`--adopt-marketplace` to `local-skill-publish` with the appropriate local root
+for both the dry run and the confirmed write. Adoption refuses to overwrite
+an existing repository entry.
+
 Check shared-library save:
 
 ```bash

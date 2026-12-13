@@ -52,7 +52,7 @@ class OpsStatusTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute module grouping")
     def test_modules_follow_families_and_package_paths_without_topic_or_ownership_guesses(self):
-        names = ["installationOwner", "skillToolOwner", "skillPlugin", "skillOwnership", "skillManagementRecords", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
+        names = ["installationPolicy","localPublicationPolicy","installationOwner", "skillToolOwner", "skillPlugin", "skillOwnership", "skillManagementRecords", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "skillModuleBuckets", "skillModuleStatus", "renderSkillModule", "renderSkillInventoryGroups", "skillModuleStateKey", "rememberSkillModuleExpansion", "setSkillModulesExpanded"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -88,7 +88,7 @@ const independent=local('another-independent');
 const items=[unrelated,a,independent,b,ali,gs,browse];const before=JSON.stringify(items);
 let buckets=skillModuleBuckets(items,items);assert.equal(buckets.length,4);assert.equal(buckets[0].items.length,3);assert.equal(buckets[1].items.length,2);assert.deepEqual(buckets.filter(b=>!b.module).map(b=>b.items[0].skill_id),['task-unrelated','another-independent']);assert.deepEqual(buckets.filter(b=>b.module).map(b=>b.module.key),['aliyun','gstack']);assert.ok(buckets.slice(0,2).every(b=>b.module));
 assert.equal(skillModuleBuckets([b],items)[0].total,3);assert.equal(skillModuleBuckets([b],[b])[0].module,null);
-let stats=skillModuleStatus([a,b],'local');assert.deepEqual(stats,{published:1,unpublished:1,tool:0,plugin:0,retired:0,unknown:0,changed:1,installed:2,pending:2,selected:1});
+let stats=skillModuleStatus([a,b],'local');assert.deepEqual(stats,{published:1,unpublished:1,personal:0,marketplace:0,tool:0,plugin:0,retired:0,unknown:0,changed:1,installed:2,pending:2,selected:1});
 assert.equal(skillModuleStatus([a,b],'repository').changed,0);
 let currentSkillInventoryModel={items};
 let html=renderSkillInventoryGroups(items);assert.equal((html.match(/class="skill-group skill-module-group"/g)||[]).length,2);assert.ok(!html.includes(' open>'));assert.ok(html.includes('已选 1'));assert.ok(html.includes('2 项待确认'));assert.ok(html.includes('data-child="aliyun-b"'));
@@ -299,7 +299,7 @@ query='';assert.equal(JSON.stringify(selfItems),selfBefore);
             self.assertEqual(_load_skill_ownership_catalog(path)["entries"], [])
 
     def test_skill_dimensions_combine_scope_location_and_tool_without_changing_metadata(self):
-        names = ["installationOwner", "skillToolOwner", "skillPlugin", "inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillPublication", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
+        names = ["installationPolicy","localPublicationPolicy","installationOwner", "skillToolOwner", "skillPlugin", "inventoryDeviceKey", "inventoryToolKey", "skillInstallationPairs", "skillInventoryPresence", "skillToolIdsAtLocation", "filterSkillInventoryItems", "skillPublication", "skillModuleRecords", "skillProjectModuleIdentity", "skillReviewedModuleIdentity", "skillModuleIdentity", "skillModuleSearchText", "deviceFilterMatches", "macInstalledToolIds", "effectiveSkillScope", "skillScopeLabel", "selectSkillDimension", "skillManagementRecords", "skillOwnership", "skillProjects"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -468,7 +468,7 @@ async function fetch(url) {
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard tab JavaScript")
     def test_skill_management_tabs_preserve_filters_and_publication_status(self):
-        names = ["installationOwner", "skillToolOwner", "skillPlugin", "selectSkillManagementTab", "resetSkillInventoryFilters", "skillPublication", "skillInstallationPairs", "inventoryDeviceKey", "inventoryWithLiveLocal", "mergeInventoryScope", "effectiveSkillScope"]
+        names = ["installationPolicy","localPublicationPolicy","installationOwner", "skillToolOwner", "skillPlugin", "selectSkillManagementTab", "resetSkillInventoryFilters", "skillPublication", "skillInstallationPairs", "inventoryDeviceKey", "inventoryWithLiveLocal", "mergeInventoryScope", "effectiveSkillScope"]
         functions = []
         for name in names:
             start = DASHBOARD_HTML.index("    function " + name + "(")
@@ -554,7 +554,7 @@ assert.deepEqual(inventoryWithLiveLocal({items:[stale]}).items[0].installed_tool
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute compact tool actions")
     def test_all_registered_tool_icons_and_direct_action_routes(self):
-        names = ["installationOwner", "skillToolOwner", "skillPlugin", "toolIconSvg", "currentDeviceTools", "skillToolActionPlan", "skillToolCoverage", "skillInstallationPairs", "inventoryDeviceKey", "inventoryToolKey", "skillToolIdsAtLocation", "skillInventoryPresence", "skillInventoryTools", "skillTargetsTool", "effectiveSkillScope", "clickSkillToolIcon", "runSkillToolAction"]
+        names = ["installationPolicy","localPublicationPolicy","installationOwner", "skillToolOwner", "skillPlugin", "toolIconSvg", "currentDeviceTools", "skillToolActionPlan", "skillToolCoverage", "skillInstallationPairs", "inventoryDeviceKey", "inventoryToolKey", "skillToolIdsAtLocation", "skillInventoryPresence", "skillInventoryTools", "skillTargetsTool", "effectiveSkillScope", "clickSkillToolIcon", "runSkillToolAction"]
         functions = []
         start = DASHBOARD_HTML.index("    const TOOL_BRAND_PATHS =")
         functions.append(DASHBOARD_HTML[start:DASHBOARD_HTML.index("    function toolIconSvg", start)])

@@ -281,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     local_skill_publish.add_argument("--remote-snapshot", default=DEFAULT_REMOTE_SNAPSHOT, help="Local remote snapshot/cache directory with index.json.")
     local_skill_publish.add_argument("--last-applied-record", default=DEFAULT_BASE_RECORD, help="Stable base record used as common ancestor.")
     local_skill_publish.add_argument("--base-record-out", default=DEFAULT_BASE_RECORD, help="Stable base record path to update after --yes.")
+    local_skill_publish.add_argument("--adopt-marketplace", action="store_true", help="Explicitly adopt one new marketplace installation.")
     local_skill_publish_mode = local_skill_publish.add_mutually_exclusive_group(required=True)
     local_skill_publish_mode.add_argument("--dry-run", action="store_true", help="Only preview the selective save.")
     local_skill_publish_mode.add_argument("--yes", action="store_true", help="Save the selected local skill and merged index to the shared library.")
@@ -1013,12 +1014,15 @@ def cmd_local_skill_publish(args: argparse.Namespace) -> int:
         if args.yes:
             guard_http_upload(args)
         remote = open_remote_from_args(args)
+        from .local_skill import check_publication_policy
         analysis = analyze_local_skill(Path(args.path))
+        check_publication_policy(analysis, args.adopt_marketplace)
         result = publish_local_skill(
             Path(args.local_root).expanduser(),
             Path(args.remote_snapshot).expanduser(),
             str(analysis["skill_id"]),
             remote,
+            adopt_marketplace=args.adopt_marketplace,
             remote_prefix=args.prefix,
             last_applied_record=Path(args.last_applied_record).expanduser() if args.last_applied_record else None,
             base_record_out=Path(args.base_record_out).expanduser() if args.base_record_out else None,

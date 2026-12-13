@@ -16,6 +16,7 @@ from .hub_import import build_hub_import_diagnosis, build_hub_import_preview_pac
 from .ops_status import build_ops_status
 from .plugin_source import cached_plugin
 from .tool_source import reported_owner
+from .publication_policy import declared_policy
 from .projection import ProjectionError, build_tool_projection
 from .remote import Remote, RemoteError, download_snapshot
 from .tool_status import build_device_tool_status
@@ -516,6 +517,8 @@ def build_dashboard_overview(summary: dict) -> dict:
                 "total": inventory.get("total"),
                 "published": inventory.get("published"),
                 "unpublished": inventory.get("unpublished"),
+                "personal": inventory.get("personal", 0),
+                "marketplace": inventory.get("marketplace", 0),
                 "tool_managed": inventory.get("tool_managed", 0),
                 "plugin_managed": inventory.get("plugin_managed", 0),
                 "project": inventory.get("project"),
@@ -576,7 +579,7 @@ def _compact_skill_inventory_summary(inventory: object) -> dict:
             tools[tool_id] = tools.get(tool_id, 0) + 1
         central = item.get("central") if isinstance(item.get("central"), dict) else {}
         if central.get("state") == "unpublished" and item.get("scope") != "project" and any(
-            inst.get("path") and not inst.get("managed_by")
+            inst.get("path") and not inst.get("managed_by") and not declared_policy(inst)
             and not (isinstance(inst.get("plugin"), dict) and inst["plugin"].get("kind") == "managed")
             for inst in installations if isinstance(inst, dict)
         ):
@@ -1724,6 +1727,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "is_symlink": skill.get("is_symlink", False),
                         "source_path": skill.get("source_path"),
                         "managed_by": reported_owner(skill, tool_name),
+                        "publication_policy": declared_policy(skill),
                         "plugin": skill.get("plugin") or cached_plugin(skill.get("source_path")),
                         **_skill_management_metadata(skill),
                     }
@@ -1787,6 +1791,14 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
             isinstance(i.get("plugin"), dict) and i["plugin"].get("kind") == "managed" for i in installs
         )
         entry["tool_managed"] = bool(installs) and all(i.get("managed_by") for i in installs)
+        policies = {i["publication_policy"] for i in installs if not i.get("managed_by")
+                    and not (isinstance(i.get("plugin"), dict) and i["plugin"].get("kind") == "managed")}
+        entry["publication_policy"] = None
+        if policies and None not in policies:
+            if "personal" in policies:
+                entry["publication_policy"] = "personal"
+            elif entry["central"]["state"] == "unpublished":
+                entry["publication_policy"] = "marketplace"
         entry["action"] = _inventory_action(entry)
         items.append(entry)
     items.sort(key=lambda item: (0 if item.get("pending") else 1, str(item.get("skill_id") or "")))
@@ -1800,7 +1812,9 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
         "summary": "按 skill 查看共享库和各工具安装状态；首页只显示下一步，完整列表放在这里。",
         "total": len(items),
         "published": sum(1 for item in items if (item.get("central") or {}).get("state") == "published"),
-        "unpublished": sum(1 for item in items if not item["plugin_managed"] and not item["tool_managed"] and item["central"]["state"] == "unpublished"),
+        "unpublished": sum(1 for item in items if not item["plugin_managed"] and not item["tool_managed"] and not item["publication_policy"] and item["central"]["state"] == "unpublished"),
+        "personal": sum(item["publication_policy"] == "personal" for item in items),
+        "marketplace": sum(item["publication_policy"] == "marketplace" for item in items),
         "tool_managed": sum(item["tool_managed"] for item in items),
         "plugin_managed": sum(item["plugin_managed"] for item in items),
         "deprecated": sum(1 for item in items if (item.get("central") or {}).get("state") == "deprecated"),
@@ -1835,6 +1849,8 @@ def _empty_skill_inventory_item(skill_id: str) -> dict:
 
 
 def _merge_skill_scope(existing: object, incoming: object) -> str:
+    if existing == "personal" or incoming == "personal":
+        return "personal"
     if existing == "project" or incoming == "project":
         return "project"
     if existing == "device-private" or incoming == "device-private":
@@ -1854,6 +1870,10 @@ def _inventory_sync_state(items: list[dict]) -> str:
 
 
 def _inventory_action(entry: dict) -> str:
+    if entry.get("publication_policy") == "personal":
+        return "个人私有，仅在本机使用。"
+    if entry.get("publication_policy") == "marketplace":
+        return "市场安装，可按需纳入仓库。"
     if entry.get("tool_managed"):
         return "工具托管，请通过所属工具更新。"
     if entry.get("plugin_managed"):
@@ -6579,6 +6599,8 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-publication-state { font-size:12px; font-weight:600; color:#8792a2; }
     .skill-publication-state.confirming { color:#326bc4; }
     .skill-publication-state.published { color:#168164; }
+    #local-skill-followup button[hidden] { display:none; }
+    .skill-publication-state.personal, .skill-publication-state.marketplace,
     .skill-publication-state.tool, .skill-publication-state.plugin { color:#6651a3; }
     .skill-publication-state.changed, .skill-publication-state.unpublished { color:#a17020; }
     .skill-publication-state.retired { color:#a66a68; }
@@ -6897,6 +6919,8 @@ DASHBOARD_HTML = r"""<!doctype html>
               <option value="all">全部状态</option>
               <option value="published">已发布</option>
               <option value="unpublished">未发布</option>
+              <option value="personal">个人私有</option>
+              <option value="marketplace">市场安装</option>
               <option value="tool">工具托管</option>
               <option value="plugin">插件托管</option>
               <option value="changed" selected>已发布 · 本机有差异</option>
@@ -6956,6 +6980,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             <option value="all">全部范围</option>
             <option value="global">public · 全局公共</option>
             <option value="project">private · 项目私有</option>
+            <option value="personal">个人私有</option>
             <option value="device-private">设备私有</option>
           </select>
           <select id="skill-inventory-ownership-filter" aria-label="Skill 归属" hidden>
@@ -9845,6 +9870,9 @@ DASHBOARD_HTML = r"""<!doctype html>
       const localSkillPublishCheck = $("local-skill-publish-check");
       const localSkillPublish = $("local-skill-publish");
       const localSkillFollowup = $("local-skill-followup");
+      const restricted = Boolean(lastLocalSkillAnalysis?.publication_policy);
+      if (localSkillPublish) localSkillPublish.hidden = restricted;
+      if (localSkillPublishCheck) localSkillPublishCheck.hidden = restricted;
       if (localSkillFollowup) {
         const showFollowup = Boolean(lastLocalSkillAnalysis);
         localSkillFollowup.hidden = !showFollowup;
@@ -9868,7 +9896,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         );
         localSkillInstall.disabled = !available || !lastLocalSkillAnalysis || willWrite === 0;
       }
-      if (localSkillPublishCheck) localSkillPublishCheck.disabled = !available || !lastLocalSkillAnalysis;
+      if (localSkillPublishCheck) localSkillPublishCheck.disabled = restricted || !available || !lastLocalSkillAnalysis;
       if (localSkillPublish) {
         setButtonLabel(
           localSkillPublish,
@@ -9883,7 +9911,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               ? ""
               : (!executorAllowPublish ? "查看说明；不会写共享库。" : "会要求输入 PUBLISH。")),
         );
-        localSkillPublish.disabled = !available || !lastLocalSkillAnalysis;
+        localSkillPublish.disabled = restricted || !available || !lastLocalSkillAnalysis;
         localSkillPublish.title = !available
           ? "本机助手未在线"
           : (!lastLocalSkillAnalysis
@@ -10012,7 +10040,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         setButtonLabel(
           button,
           !available
-            ? "等待本机助手"
+            ? (button.dataset.adopt === "true" ? "纳入仓库" : "等待本机助手")
             : (!executorAllowPublish && button.dataset.localOnly !== "true" ? "开启发布权限" : (button.dataset.publishLabel || "发布到仓库")),
           "",
         );
@@ -11297,7 +11325,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         return;
       }
       const plan = skillRowPublishPlan(item);
-      if (!plan.allowed || plan.sourcePath !== sourcePath || Boolean(plan.unify) !== (button.dataset.unify === "true")) {
+      if (!plan.allowed || plan.sourcePath !== sourcePath || Boolean(plan.adopt) !== (button.dataset.adopt === "true") || Boolean(plan.unify) !== (button.dataset.unify === "true")) {
         skillPublishFeedback(skillId, "yellow", "发布来源已变化", "已保留当前内容，请刷新列表后重新选择，没有执行发布。");
         return;
       }
@@ -11316,7 +11344,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       skillPublishFeedback(skillId, "yellow", `正在检查保存 ${skillId}`, "检查只读；先确认这个本机 skill 可以写入共享库。");
       setExecutorStatus("local publish check", `正在检查 ${skillId} 的共享库保存。`, "yellow");
       try {
-        const dryRunPayload = await fetchSkillPublishResult("/api/local-skill/publish-dry-run", { path: sourcePath });
+        const request = plan.adopt ? {path:sourcePath, adopt_marketplace:true} : {path:sourcePath};
+        const dryRunPayload = await fetchSkillPublishResult("/api/local-skill/publish-dry-run", request);
         showExecutorOutput(formatExecutorResult(dryRunPayload));
         if (!dryRunPayload.safe_to_push) {
           throw new Error(executorErrorDetail(dryRunPayload));
@@ -11332,11 +11361,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (!(await confirmSkillWrite({
           word: "PUBLISH",
           confirmLabel: "确认发布",
-          title: `确认发布到远程仓库：${skillId}`,
+          title: plan.adopt ? `将市场安装的 ${skillId} 纳入共享仓库？` : `确认发布到远程仓库：${skillId}`,
           will: [
             `把 ${currentClientName()} 上的 ${skillId} 保存到共享库。`,
             `来源：${sourcePath}`,
             "只处理这一个 skill。",
+            ...(plan.adopt ? ["纳入后，其他设备可从共享仓库安装这个市场技能。"] : []),
             ...(dryRunPayload.distribution?.planned ? ["自动建立本机只读正本，为适用工具创建软链。相同副本先备份，有差异的副本保留。"] : []),
             "完成后自动刷新本机和共享库状态。",
           ],
@@ -11352,7 +11382,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         }
         skillPublishFeedback(skillId, "yellow", `正在保存 ${skillId}`, "正在上传共享库快照；完成后会刷新状态。");
         setExecutorStatus("publishing", `正在保存 ${skillId} 到共享库。`, "yellow");
-        const payload = await fetchSkillPublishResult("/api/local-skill/publish", { path: sourcePath, confirm: "PUBLISH" });
+        const payload = await fetchSkillPublishResult("/api/local-skill/publish", { ...request, confirm: "PUBLISH" });
         showExecutorOutput(formatExecutorResult(payload));
         if (payload.mode === "noop" || (payload.item || {}).plan_action === "noop") {
           skillPublishFeedback(skillId, "yellow", "无需更新，未上传文件", "仓库快照已与所选来源一致，没有再次上传；其他工具副本仍可能不同。");
@@ -12051,6 +12081,26 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     // Modules describe a package/family, independently of authorship or purpose.
+    function installationPolicy(pair) {
+      if (pair.scope === "personal" || pair.publication_policy === "personal") return "personal";
+      return pair.publication_policy === "marketplace" || pair.provenance?.source === "marketplace" ? "marketplace" : "";
+    }
+
+    function localPublicationPolicy(item, location = "local") {
+      if (location === "repository") return "";
+      const current = inventoryDeviceKey(currentClientId());
+      const copies = skillInstallationPairs(item).filter(pair => {
+        if (installationOwner(pair) || pair.plugin?.kind === "managed") return false;
+        const local = inventoryDeviceKey(pair.device_id) === current;
+        return location === "local" ? local : location === "other" ? !local : true;
+      });
+      if (!copies.length) return "";
+      const policies = copies.map(installationPolicy);
+      if (policies.every(Boolean) && policies.includes("personal")) return "personal";
+      if (policies.every(p => p === "marketplace") && item.central?.state === "unpublished") return "marketplace";
+      return item.scope === "personal" && !copies.some(p => "publication_policy" in p) ? "personal" : "";
+    }
+
     function installationOwner(pair) {
       if (pair.managed_by) return pair.managed_by;
       if (pair.storage === 'cursor_builtin') return 'Cursor';
@@ -12173,10 +12223,12 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillModuleStatus(items, location) {
-      const stats = {published:0,unpublished:0,tool:0,plugin:0,retired:0,unknown:0,changed:0,installed:0,pending:0,selected:0};
+      const stats = {published:0,unpublished:0,personal:0,marketplace:0,tool:0,plugin:0,retired:0,unknown:0,changed:0,installed:0,pending:0,selected:0};
       items.forEach((item) => {
         const state = (item.central || {}).state;
-        if (skillToolOwner(item,location)) stats.tool++;
+        const policy = localPublicationPolicy(item,location);
+        if (policy) stats[policy]++;
+        else if (skillToolOwner(item,location)) stats.tool++;
         else if (skillPlugin(item,location)?.kind === 'managed') stats.plugin++;
         else if (state === 'published') stats.published++;
         else if (state === 'unpublished') stats.unpublished++;
@@ -12218,6 +12270,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       const badges = [];
       if (location === 'local') badges.push(`<span>本机已装 ${stats.installed}/${bucket.items.length}</span>`);
       if (stats.published) badges.push(`<span class="module-published">已发布 ${stats.published}</span>`);
+      if (stats.personal) badges.push(`<span>个人私有 ${stats.personal}</span>`);
+      if (stats.marketplace) badges.push(`<span>市场安装 ${stats.marketplace}</span>`);
       if (stats.tool) badges.push(`<span>工具托管 ${stats.tool}</span>`);
       if (stats.plugin) badges.push(`<span>插件托管 ${stats.plugin}</span>`);
       if (stats.unpublished) badges.push(`<span>未发布 ${stats.unpublished}</span>`);
@@ -12417,7 +12471,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       return (Array.isArray(items) ? items : []).filter((item) => {
         const centralState = text((item.central || {}).state || "unpublished");
         return centralState === "unpublished" && !pendingSkillPublications.has(item.skill_id)
-          && effectiveSkillScope(item) !== "device-private"
+          && !localPublicationPolicy(item) && effectiveSkillScope(item) !== "device-private"
           && !!macPublishSourcePath(item);
       });
     }
@@ -12914,6 +12968,9 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 
     function skillPublication(item, location = "local") {
+      const policy = localPublicationPolicy(item, location);
+      if (policy === "personal") return {kind:policy,label:"个人私有",detail:"仅在本机使用，不上传到共享仓库"};
+      if (policy === "marketplace") return {kind:policy,label:"市场安装",detail:"不自动共享"};
       const tool = skillToolOwner(item, location);
       if (tool) return {kind:"tool",label:"工具托管",detail:tool + " · 随工具安装和更新"};
       const plugin = skillPlugin(item, location);
@@ -12926,7 +12983,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()));
       const digest = central.content_hash;
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
-      const local = installations.filter(pair => !installationOwner(pair));
+      const local = installations.filter(pair => !installationOwner(pair) && installationPolicy(pair) !== "personal");
       const builtins = [...new Set(installations.map(installationOwner).filter(Boolean))];
       const builtinNote = builtins.length ? builtins.join("、") + " 内置同名 Skill，非历史副本" : "";
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
@@ -13030,7 +13087,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const tools = $("skill-tool-options");
       if (!scope || !ownership || !tools) return;
       renderSkillManagementTabs(items);
-      const scopes = [["all", "全部", ""], ["global", "public", "全局公共"], ["project", "private", "项目私有"], ["device-private", "设备私有", "指定设备使用"]];
+      const scopes = [["all", "全部", ""], ["global", "public", "全局公共"], ["project", "private", "项目私有"], ["personal", "个人私有", "仅本机"], ["device-private", "设备私有", "指定设备使用"]];
       scope.innerHTML = scopes.map(([id, label, detail]) => skillDimensionButton("scope", id, label, detail, count("scope", id), filters.scope)).join("");
       const owners = [["all", "全部归属"], ["self", "自研"], ["third-party", "三方"], ["unknown", "待确认"]];
       ownership.innerHTML = owners.map(([id,label]) => skillDimensionButton("ownership",id,label,"",count("ownership",id),filters.ownership)).join("");
@@ -13478,6 +13535,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               publish_content_hash: skill.publish_content_hash,
               storage: skill.storage || "unknown",
               managed_by: skill.managed_by || null,
+              publication_policy: installationPolicy(skill),
               plugin: skill.plugin || null,
               release_version: skill.release_version,
               risk_level: skill.risk_level,
@@ -13515,6 +13573,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           .filter(Boolean)).values()].sort((a, b) => text(a.key).localeCompare(text(b.key)));
         return {
           ...item,
+          publication_policy: localPublicationPolicy(item,'all'),
           tool_managed: Boolean(skillToolOwner(item,'all')),
           plugin_managed: skillPlugin(item,'all')?.kind === 'managed',
           installed_tools: installedTools,
@@ -13532,7 +13591,9 @@ DASHBOARD_HTML = r"""<!doctype html>
       return {
         total: items.length,
         published: items.filter((item) => (item.central || {}).state === "published").length,
-        unpublished: items.filter(item => item.central?.state === "unpublished" && !item.plugin_managed && !item.tool_managed).length,
+        unpublished: items.filter(item => item.central?.state === "unpublished" && !item.plugin_managed && !item.tool_managed && !item.publication_policy).length,
+        personal: items.filter(item => item.publication_policy === "personal").length,
+        marketplace: items.filter(item => item.publication_policy === "marketplace").length,
         tool_managed: items.filter(item => item.tool_managed).length,
         plugin_managed: items.filter(item => item.plugin_managed).length,
         project: items.filter((item) => effectiveSkillScope(item) === "project").length,
@@ -13545,6 +13606,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       const publication = skillPublication(item);
       if (selectValue("skill-inventory-location-filter") !== "local") return {allowed:false, reason:""};
       if (effectiveSkillScope(item) === "device-private") return {allowed:false, reason:"设备私有不共享"};
+      if (publication.kind === "marketplace") {
+        const sourcePath = macPublishSourcePath(item,true);
+        return {allowed:Boolean(sourcePath),sourcePath,adopt:true,label:"纳入仓库"};
+      }
       if (effectiveSkillScope(item) === "global" && publication.copies) {
         const {copies, canonical, release, latest} = publication;
         // Only a matching release can establish which local directory is newer.
@@ -13576,8 +13641,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         return '<div class="skill-row-publication" role="status"><small>远程仓库</small><strong class="skill-publication-state confirming">已上传 · 等待仓库确认</strong></div>';
       }
       const publication = skillPublication(item, selectValue("skill-inventory-location-filter"));
-      if (["plugin","tool"].includes(publication.kind)) {
-        return `<div class="skill-row-publication"><strong class="skill-publication-state ${publication.kind}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span></div>`;
+      if (["plugin","tool","personal","marketplace"].includes(publication.kind)) {
+        const plan = publication.kind === "marketplace" ? skillRowPublishPlan(item) : null;
+        const adopt = plan?.allowed && plan.adopt
+          ? `<button type="button" class="inventory-publish-button" data-skill-id="${escapeHtml(item.skill_id)}" data-source-path="${escapeHtml(plan.sourcePath)}" data-adopt="true" data-publish-label="纳入仓库" onclick="publishInventorySkill(this)" disabled>纳入仓库</button>`
+          : "";
+        return `<div class="skill-row-publication"><strong class="skill-publication-state ${publication.kind}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span>${adopt}</div>`;
       }
       const labels = {published:"已发布", changed:"已发布 · 本机有差异", unpublished:"未发布", retired:"已废弃", unknown:"状态待确认"};
       const plan = skillRowPublishPlan(item);
@@ -13601,7 +13670,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         ? `<button type="button" class="inventory-review-button skill-row-warning" data-skill-id="${escapeHtml(text(item.skill_id))}" onclick="openReviewDetailsForSkill(this.dataset.skillId)" aria-label="查看该 Skill 的待确认事项" title="${escapeHtml(text(item.pending))} 项待确认">△</button>`
         : "";
       const description = text(item.description || item.name || "");
-      const scopeClass = effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
+      const localOnly = localPublicationPolicy(item, location);
+      const scopeClass = localOnly ? "scope-device" : effectiveScope === "global" ? "scope-global" : (effectiveScope === "project" ? "scope-project" : (effectiveScope === "device-private" ? "scope-device" : "scope-unknown"));
       return `
         <article class="skill-inventory-row">
           <label class="skill-inventory-row-select"${readOnly ? ' style="visibility:hidden"' : ""}>
@@ -13621,7 +13691,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               <div class="skill-inventory-meta">${skillLocationBadges(item)}</div>
             </div>
           </div>
-          <div class="skill-row-status"><div class="skill-row-scope ${scopeClass}">${escapeHtml(skillScopeLabel(effectiveScope))}</div>${skillRowPublicationStatus(item)}</div>
+          <div class="skill-row-status"><div class="skill-row-scope ${scopeClass}">${escapeHtml(localOnly ? "仅本机" : skillScopeLabel(effectiveScope))}</div>${skillRowPublicationStatus(item)}</div>
           ${skillToolCoverage(item)}
 
           ${skillInventoryRowFeedbackHtml(item)}
@@ -13733,11 +13803,12 @@ DASHBOARD_HTML = r"""<!doctype html>
         .filter(Boolean));
     }
 
-    function macPublishSourcePath(item) {
+    function macPublishSourcePath(item, adoptMarketplace = false) {
       const installations = Array.isArray(item.installations) ? item.installations : [];
       const candidates = installations.filter(pair => pair.device_id === currentClientId()
         && (!pair.state || pair.state === "installed") && typeof pair.path === "string" && pair.path.trim());
-      const local = candidates.filter(pair => !installationOwner(pair) && pair.plugin?.kind !== "managed");
+      const local = candidates.filter(pair => !installationOwner(pair) && pair.plugin?.kind !== "managed"
+        && installationPolicy(pair) === (adoptMarketplace ? "marketplace" : ""));
       const order = ["cc-switch", "codex", "cursor", "claude-code", "qoder", "doubao", "workbuddy", "deepseek-harness", "skillshub"];
       for (const toolId of order) {
         const found = local.find((installed) => text(installed.tool_id) === toolId);
@@ -13748,7 +13819,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function unpublishedTriageKind(item) {
       const centralState = text((item.central || {}).state || "unpublished");
-      if (centralState !== "unpublished" || skillToolOwner(item) || skillPlugin(item)?.kind === "managed") return "";
+      if (centralState !== "unpublished" || localPublicationPolicy(item) || skillToolOwner(item) || skillPlugin(item)?.kind === "managed") return "";
       const scope = effectiveSkillScope(item);
       if (scope === "project") return "project";
       if (scope === "device-private") return "private";
@@ -13795,6 +13866,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function skillScopeLabel(scope) {
       if (scope === "project") return "private · 项目私有";
+      if (scope === "personal") return "个人私有";
       if (scope === "device-private") return "设备私有";
       if (scope === "global") return "public · 全局公共";
       return "范围未标记";
@@ -13815,6 +13887,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       if ((centralState === "published" || centralState === "deprecated") && centralScope) return centralScope;
       const existingScope = text((entry || {}).scope || "");
       const nextScope = text(incomingScope || "");
+      if (existingScope === "personal" || nextScope === "personal") return "personal";
       if (existingScope === "project" || nextScope === "project") return "project";
       if (existingScope === "device-private" || nextScope === "device-private") return "device-private";
       return existingScope || nextScope || "global";
@@ -14011,6 +14084,14 @@ DASHBOARD_HTML = r"""<!doctype html>
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || "analyze failed");
+        if (payload.publication_policy === "personal" || payload.publication_policy === "marketplace") {
+          lastLocalSkillAnalysis = payload;
+          renderLocalSkillAnalysis(payload);
+          const personal = payload.publication_policy === "personal";
+          setLocalSkillStatus(payload.publication_policy, personal ? "个人私有" : "市场安装", "green");
+          setLocalSkillResult(payload.skill_id, personal ? "仅在本机使用，不上传到共享仓库。" : "如需共享，请在当前设备的「市场安装」列表选择「纳入仓库」。");
+          return;
+        }
         if (payload.managed_by) {
           setLocalSkillStatus("tool", "工具托管", "yellow");
           setLocalSkillResult(payload.skill_id, "请通过 " + payload.managed_by + " 安装或更新。");
@@ -14070,6 +14151,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     async function publishLocalSkill(realPublish) {
+      if (lastLocalSkillAnalysis?.publication_policy) return;
       if (!executorAvailable || !lastLocalSkillAnalysis) return;
       if (realPublish && !executorAllowPublish) {
         showLocalSkillPublishGateHelp();

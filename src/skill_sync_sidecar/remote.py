@@ -238,6 +238,11 @@ def upload_snapshot(
     include_paths: Optional[Set[str]] = None,
     skip_existing_archives: bool = True,
 ) -> UploadPlan:
+    index_path = snapshot_dir / "index.json"
+    if index_path.is_file():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        if any(skill.get("scope") == "personal" for skill in index.get("skills", [])):
+            raise RemoteError("个人私有 Skill 不能上传到共享仓库")
     plan = build_upload_plan(snapshot_dir)
     uploaded_files: List[Tuple[Path, str]] = []
     ordered_files = sorted(plan.files, key=lambda item: item[1] == "index.json")

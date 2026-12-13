@@ -109,7 +109,7 @@ def _replace(entries, staged, canonical, replace_canonical, *, new_links=None):
     return str(backup)
 
 
-def distribute_first_publish(merged, name, digest):
+def distribute_first_publish(merged, name, digest, *, adopted=None):
     """Adopt only the selected global package after a successful dashboard upload."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name):
         raise LocalSkillError("无效 Skill 名称")
@@ -136,6 +136,15 @@ def distribute_first_publish(merged, name, digest):
             if publication_content_hash(current) != digest:
                 raise LocalSkillError("同名本机正本内容不同，已保留")
             entries["sidecar"] = current
+        # An explicitly adopted store package may already have several tool aliases.
+        # Move only the exact Sidecar-owned source into the rollback backup. Replacing
+        # it with a link keeps all existing aliases valid without claiming vendor paths.
+        local_only = state / "local-only" / name
+        if adopted == local_only and local_only.resolve() == local_only:
+            original = _read(local_only, name)
+            if publication_content_hash(original) != digest:
+                raise LocalSkillError("市场安装内容已变化，保留原目录")
+            entries["local-only"] = original
         new_links, conflicts, linked = {}, [], []
         for tool in tools:
             path = tool.root / name
@@ -144,6 +153,9 @@ def distribute_first_publish(merged, name, digest):
                 conflicts.append(key)
                 continue
             if path.is_symlink():
+                if path.resolve() == local_only and "local-only" in entries:
+                    linked.append(key)
+                    continue
                 if os.path.realpath(path) != str(canonical):
                     conflicts.append(key)
                     continue

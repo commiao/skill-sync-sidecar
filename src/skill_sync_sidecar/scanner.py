@@ -315,9 +315,9 @@ def validate_manifest(skill_dir: Path, manifest: dict) -> List[SkillIssue]:
         return issues
 
     scope = manifest.get("scope")
-    if scope and scope not in {"global", "project"}:
+    if scope and scope not in {"global", "project", "personal"}:
         issues.append(
-            SkillIssue("warning", "invalid_scope", "manifest scope should be global or project.", str(skill_dir / "manifest.json"))
+            SkillIssue("warning", "invalid_scope", "manifest scope should be global, project or personal.", str(skill_dir / "manifest.json"))
         )
     targets = manifest.get("targets")
     if targets is not None and not isinstance(targets, list):

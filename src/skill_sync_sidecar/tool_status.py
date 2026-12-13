@@ -9,6 +9,7 @@ from .config import configured_local_root, sidecar_skills_root
 from .local_skill import publication_content_hash
 from .model import SkillRecord
 from .plugin_source import plugin_source
+from .publication_policy import publication_policy
 from .tool_source import tool_owner
 from .release_versions import release_version
 from .scanner import scan_roots
@@ -185,6 +186,7 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
                 "storage": storage,
                 "plugin": plugin_source(record.path),
                 "managed_by": tool_owner(record.path),
+                "publication_policy": publication_policy(record),
                 "skill_id": skill.get("skill_id"),
                 "name": skill.get("name"),
                 "description": skill.get("description"),

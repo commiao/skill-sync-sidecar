@@ -10,7 +10,7 @@ from skill_sync_sidecar.dashboard import DASHBOARD_HTML
 class SkillRowPublicationTest(unittest.TestCase):
     def run_js(self, names, script):
         functions = []
-        for name in ["installationOwner", "skillToolOwner", "skillPlugin", *names]:
+        for name in ["installationPolicy","localPublicationPolicy","installationOwner", "skillToolOwner", "skillPlugin", *names]:
             start = re.search(r"    (?:async )?function " + name + r"\(", DASHBOARD_HTML).start()
             rest = DASHBOARD_HTML[start:]
             end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", rest[1:])
@@ -30,6 +30,20 @@ const item={skill_id:'example',central:{state:'unpublished'},installations:[copy
 let html=skillRowPublicationStatus(item);
 assert.ok(html.includes('未发布'));assert.ok(html.includes('发布到远程仓库'));assert.ok(html.includes('/local/&quot;example'));
 assert.equal(skillRowPublishPlan(item).sourcePath,'/local/"example');
+const personal={...item,scope:'personal',installations:[{...item.installations[0],publication_policy:'personal'}]};
+const market={...item,installations:[{...item.installations[0],publication_policy:'marketplace'}]};
+assert.ok(skillRowPublicationStatus(personal).includes('个人私有'));
+assert.ok(!/未发布|<button/.test(skillRowPublicationStatus(personal)));
+assert.equal(skillRowPublishPlan(personal).allowed,false);
+assert.ok(skillRowPublicationStatus(market).includes('市场安装'));
+assert.ok(skillRowPublicationStatus(market).includes('纳入仓库'));
+assert.ok(!/未发布|发布到远程仓库/.test(skillRowPublicationStatus(market)));
+assert.equal(skillRowPublishPlan(market).adopt,true);
+assert.deepEqual(bulkPublishCandidates([market,personal,item]),[item]);
+assert.equal(skillPublication({...market,central:{state:'published',content_hash:'new'}}).kind,'published');
+const mixedPolicy={...market,installations:[...market.installations,copy('codex','y','/user/ordinary')]};
+assert.equal(skillRowPublishPlan(mixedPolicy).sourcePath,'/user/ordinary');
+location='other';assert.ok(!skillRowPublicationStatus(market).includes('<button'));location='local';
 const plugin={...item,installations:[{...copy('cursor','a','/local/example'),plugin:{id:'another',kind:'managed'}}]};
 assert.ok(skillRowPublicationStatus(plugin).includes('插件托管'));
 assert.ok(!/未发布|inventory-publish-button/.test(skillRowPublicationStatus(plugin)));
@@ -181,7 +195,14 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
  calls.length=0;safe=true;executorAllowPublish=false;await publishInventorySkill(button);assert.equal(calls.length,0);assert.equal(help,1);
  executorAllowPublish=true;executorAvailable=false;await publishInventorySkill(button);assert.equal(calls.length,0);
  executorAvailable=true;location='other';await publishInventorySkill(button);assert.equal(calls.length,0);
- location='local';item.scope='device-private';await publishInventorySkill(button);assert.equal(calls.length,0);
+ location='local';item.installations[0].publication_policy='marketplace';
+ await publishInventorySkill(button);assert.equal(calls.length,0);
+ button.dataset.adopt='true';task=publishInventorySkill(button);await tick();
+ assert.equal(calls[0][1].adopt_marketplace,true);assert.ok(dialog.open);
+ input.value='PUBLISH';input.oninput();form.onsubmit(event);await task;
+ assert.equal(calls[1][1].adopt_marketplace,true);
+ pendingSkillPublications.clear();calls.length=0;delete item.installations[0].publication_policy;delete button.dataset.adopt;
+ item.scope='device-private';await publishInventorySkill(button);assert.equal(calls.length,0);
  item.scope='global';await publishInventorySkill({dataset:{skillId:'example',sourcePath:'/forged'}});assert.equal(calls.length,0);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """)
