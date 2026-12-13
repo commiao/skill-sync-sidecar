@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import socket
@@ -8,7 +9,7 @@ import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, List, Optional, Set, Tuple
+from typing import Callable, Iterable, List, Optional, Set, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request, urlopen
@@ -110,6 +111,7 @@ class WebDavRemote(Remote):
         self.timeout = timeout
         self.retries = retries
         self.retry_delay = retry_delay
+        self.on_read_timeout: Optional[Callable[[], None]] = None
         self._list_cache: dict[str, List[RemoteEntry]] = {}
 
     def _url(self, path: str) -> str:
@@ -122,6 +124,7 @@ class WebDavRemote(Remote):
             token = base64.b64encode(f"{self.username}:{self.password}".encode("utf-8")).decode("ascii")
             request_headers["Authorization"] = f"Basic {token}"
         request = Request(self._url(path), data=data, headers=request_headers, method=method)
+        consecutive_timeouts = 0
         for attempt in range(self.retries + 1):
             try:
                 with urlopen(request, timeout=self.timeout) as response:
@@ -132,6 +135,13 @@ class WebDavRemote(Remote):
                 if attempt >= self.retries:
                     reason = exc.reason if isinstance(exc, URLError) else str(exc)
                     raise RemoteError(f"Network error for {method} {path}: {reason}") from exc
+                if method == "GET" and self.on_read_timeout is not None:
+                    cause = exc.reason if isinstance(exc, URLError) else exc
+                    timed_out = (isinstance(cause, (socket.timeout, TimeoutError))
+                                 or getattr(cause, "errno", None) == errno.ETIMEDOUT)
+                    consecutive_timeouts = consecutive_timeouts + 1 if timed_out else 0
+                    if consecutive_timeouts == 2:
+                        self.on_read_timeout()
                 time.sleep(self.retry_delay)
         raise RemoteError(f"Network error for {method} {path}: retry loop exhausted")
 

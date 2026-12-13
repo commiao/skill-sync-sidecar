@@ -233,6 +233,23 @@ versions advance. The release backup restores service settings and code.
 To undo content changes, pause the sync service, check for subsequent edits,
 roll back the affected receipts and restore their prior bases before resuming.
 
+### Automatic recovery for the NAS WebDAV connection
+
+The OpenClaw sync unit also sets `SKILL_SYNC_OPENCLAW_RECOVERY=1`. Only live
+pull-only reads on the configured NAS tailnet endpoint are eligible. Two
+consecutive timeouts on one GET trigger a five-second TCP check. If it also
+times out, the daemon asks Tailscale to rediscover paths and refresh the
+network map, then uses the existing final GET attempt. No service restart,
+alternate endpoint or extra write is involved. The service user needs its
+existing noninteractive permission for these two commands. Each has an
+eight-second deadline. An unsuccessful attempt still starts a 15-minute
+cooldown in the running daemon.
+
+Inspect the cycle's network_recovery field for the probe and command results.
+The actual GET and sync outcome determine success. HTTP errors and content
+conflicts never trigger recovery. Rolling back the unit drop-in and release
+restores the previous behavior.
+
 ## GitHub Publish
 
 Prerequisites:
