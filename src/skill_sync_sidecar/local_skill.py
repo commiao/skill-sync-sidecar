@@ -15,6 +15,7 @@ from .config import ConfigError, configured_local_root
 from .approved_push import _assert_remote_matches_cache, _build_merged_snapshot, _snapshot_id, _write_sync_base_record
 from .model import SkillFile, SkillRecord
 from .plugin_source import plugin_source
+from .tool_source import tool_owner
 from .project_tools import project_tool_root
 from .remote import Remote, build_upload_plan, upload_snapshot
 from .scanner import hash_skill_files, is_excluded, scan_skill
@@ -117,6 +118,7 @@ def analyze_local_skill(
         "mode": "analysis",
         "source_path": str(source),
         "plugin": plugin_source(source),
+        "managed_by": tool_owner(source),
         "skill_id": skill_id,
         "name": manifest_data.get("name"),
         "description": manifest_data.get("description"),
@@ -142,6 +144,8 @@ def install_local_skill(
     allow_local_writes: bool = False,
 ) -> dict:
     analysis = analyze_local_skill(source_path, tool_ids=tool_ids, tool_targets=tool_targets)
+    if analysis.get("managed_by"):
+        raise LocalSkillError("工具托管的 Skill 请通过所属工具安装或更新")
     if yes and not allow_local_writes:
         raise LocalSkillError("local writes are disabled; start operator-executor with --allow-local-writes")
 
@@ -194,6 +198,8 @@ def publish_local_skill(
     local_skill_dir = (local_root.expanduser() / normalized).resolve()
     if not local_skill_dir.exists():
         raise LocalSkillError(f"local skill is not installed in canonical root: {local_skill_dir}")
+    if tool_owner(local_skill_dir):
+        raise LocalSkillError("工具托管的 Skill 请通过所属工具更新，不能单独发布")
     if (plugin_source(local_skill_dir) or {}).get("kind") == "managed":
         raise LocalSkillError("插件托管的 Skill 请通过所属插件更新，不能单独发布")
     local_record = scan_skill("local-publish", local_skill_dir, local_skill_dir / "SKILL.md")

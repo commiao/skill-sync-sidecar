@@ -15,6 +15,7 @@ from typing import Callable, Dict, Optional, Sequence, Tuple
 from .hub_import import build_hub_import_diagnosis, build_hub_import_preview_package, execute_hub_import_apply
 from .ops_status import build_ops_status
 from .plugin_source import cached_plugin
+from .tool_source import reported_owner
 from .projection import ProjectionError, build_tool_projection
 from .remote import Remote, RemoteError, download_snapshot
 from .tool_status import build_device_tool_status
@@ -515,6 +516,7 @@ def build_dashboard_overview(summary: dict) -> dict:
                 "total": inventory.get("total"),
                 "published": inventory.get("published"),
                 "unpublished": inventory.get("unpublished"),
+                "tool_managed": inventory.get("tool_managed", 0),
                 "plugin_managed": inventory.get("plugin_managed", 0),
                 "project": inventory.get("project"),
                 "deprecated": inventory.get("deprecated"),
@@ -574,7 +576,8 @@ def _compact_skill_inventory_summary(inventory: object) -> dict:
             tools[tool_id] = tools.get(tool_id, 0) + 1
         central = item.get("central") if isinstance(item.get("central"), dict) else {}
         if central.get("state") == "unpublished" and item.get("scope") != "project" and any(
-            inst.get("path") and not (isinstance(inst.get("plugin"), dict) and inst["plugin"].get("kind") == "managed")
+            inst.get("path") and not inst.get("managed_by")
+            and not (isinstance(inst.get("plugin"), dict) and inst["plugin"].get("kind") == "managed")
             for inst in installations if isinstance(inst, dict)
         ):
             publishable += 1
@@ -1720,6 +1723,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
                         "risk_level": skill.get("risk_level"),
                         "is_symlink": skill.get("is_symlink", False),
                         "source_path": skill.get("source_path"),
+                        "managed_by": reported_owner(skill, tool_name),
                         "plugin": skill.get("plugin") or cached_plugin(skill.get("source_path")),
                         **_skill_management_metadata(skill),
                     }
@@ -1782,6 +1786,7 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
         entry["plugin_managed"] = bool(installs) and all(
             isinstance(i.get("plugin"), dict) and i["plugin"].get("kind") == "managed" for i in installs
         )
+        entry["tool_managed"] = bool(installs) and all(i.get("managed_by") for i in installs)
         entry["action"] = _inventory_action(entry)
         items.append(entry)
     items.sort(key=lambda item: (0 if item.get("pending") else 1, str(item.get("skill_id") or "")))
@@ -1795,7 +1800,8 @@ def _skill_inventory_model(device_tools: list[dict], *, central_skills: object, 
         "summary": "按 skill 查看共享库和各工具安装状态；首页只显示下一步，完整列表放在这里。",
         "total": len(items),
         "published": sum(1 for item in items if (item.get("central") or {}).get("state") == "published"),
-        "unpublished": sum(1 for item in items if not item["plugin_managed"] and item["central"]["state"] == "unpublished"),
+        "unpublished": sum(1 for item in items if not item["plugin_managed"] and not item["tool_managed"] and item["central"]["state"] == "unpublished"),
+        "tool_managed": sum(item["tool_managed"] for item in items),
         "plugin_managed": sum(item["plugin_managed"] for item in items),
         "deprecated": sum(1 for item in items if (item.get("central") or {}).get("state") == "deprecated"),
         "project": sum(1 for item in items if item.get("scope") == "project"),
@@ -1848,6 +1854,8 @@ def _inventory_sync_state(items: list[dict]) -> str:
 
 
 def _inventory_action(entry: dict) -> str:
+    if entry.get("tool_managed"):
+        return "工具托管，请通过所属工具更新。"
     if entry.get("plugin_managed"):
         return "插件托管，请通过所属插件更新。"
     central_state = (entry.get("central") or {}).get("state")
@@ -6571,7 +6579,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-publication-state { font-size:12px; font-weight:600; color:#8792a2; }
     .skill-publication-state.confirming { color:#326bc4; }
     .skill-publication-state.published { color:#168164; }
-    .skill-publication-state.plugin { color:#6651a3; }
+    .skill-publication-state.tool, .skill-publication-state.plugin { color:#6651a3; }
     .skill-publication-state.changed, .skill-publication-state.unpublished { color:#a17020; }
     .skill-publication-state.retired { color:#a66a68; }
     .skill-row-version { color:#8693a3; font-size:11px; }
@@ -6889,6 +6897,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               <option value="all">全部状态</option>
               <option value="published">已发布</option>
               <option value="unpublished">未发布</option>
+              <option value="tool">工具托管</option>
               <option value="plugin">插件托管</option>
               <option value="changed" selected>已发布 · 本机有差异</option>
               <option value="deprecated">已废弃</option>
@@ -12042,6 +12051,23 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     // Modules describe a package/family, independently of authorship or purpose.
+    function installationOwner(pair) {
+      if (pair.managed_by) return pair.managed_by;
+      if (pair.storage === 'cursor_builtin') return 'Cursor';
+      return /(^|_)builtin$/.test(pair.storage) ? (pair.tool_name || pair.tool_id) : '';
+    }
+
+    function skillToolOwner(item, location = 'local') {
+      if (location === 'repository') return '';
+      const current = inventoryDeviceKey(currentClientId());
+      const owners = skillInstallationPairs(item).filter(pair => {
+        const local = inventoryDeviceKey(pair.device_id) === current;
+        return location === 'local' ? local : location === 'other' ? !local : true;
+      }).map(installationOwner);
+      if (!owners.length || owners.some(owner => !owner)) return '';
+      return new Set(owners).size === 1 ? owners[0] : '多个工具';
+    }
+
     function skillPlugin(item, location = 'local') {
       const current = inventoryDeviceKey(currentClientId());
       const records = skillInstallationPairs(item).filter(pair => {
@@ -12064,6 +12090,13 @@ DASHBOARD_HTML = r"""<!doctype html>
     function skillModuleIdentity(item, location = 'all') {
       const id = String(item.skill_id || '').toLowerCase();
       const family = (key, label, hint, mark) => ({key, label, hint, mark, search:`${key} ${label} ${hint}`});
+      const tool = skillToolOwner(item, location);
+      if (tool) {
+        const label = tool === '飞书 / Lark' ? tool + ' · 官方技能' : tool + ' 内置';
+        const group = family('builtin:'+tool, label, tool+' · 随工具安装和更新', tool.charAt(0));
+        if (tool === '飞书 / Lark') group.search += ' feishu lark';
+        return {...group, standalone:true};
+      }
       const plugin = skillPlugin(item, location);
       if (plugin) {
         const name = String(plugin.id);
@@ -12140,10 +12173,11 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillModuleStatus(items, location) {
-      const stats = {published:0,unpublished:0,plugin:0,retired:0,unknown:0,changed:0,installed:0,pending:0,selected:0};
+      const stats = {published:0,unpublished:0,tool:0,plugin:0,retired:0,unknown:0,changed:0,installed:0,pending:0,selected:0};
       items.forEach((item) => {
         const state = (item.central || {}).state;
-        if (skillPlugin(item,location)?.kind === 'managed') stats.plugin++;
+        if (skillToolOwner(item,location)) stats.tool++;
+        else if (skillPlugin(item,location)?.kind === 'managed') stats.plugin++;
         else if (state === 'published') stats.published++;
         else if (state === 'unpublished') stats.unpublished++;
         else if (state === 'deprecated') stats.retired++;
@@ -12184,6 +12218,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const badges = [];
       if (location === 'local') badges.push(`<span>本机已装 ${stats.installed}/${bucket.items.length}</span>`);
       if (stats.published) badges.push(`<span class="module-published">已发布 ${stats.published}</span>`);
+      if (stats.tool) badges.push(`<span>工具托管 ${stats.tool}</span>`);
       if (stats.plugin) badges.push(`<span>插件托管 ${stats.plugin}</span>`);
       if (stats.unpublished) badges.push(`<span>未发布 ${stats.unpublished}</span>`);
       if (stats.retired) badges.push(`<span>已废弃 ${stats.retired}</span>`);
@@ -12389,6 +12424,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function bulkInstallCandidatesForTool(items, tool) {
       return (Array.isArray(items) ? items : []).filter((item) => {
+        if (skillToolOwner(item)) return false;
         const installed = macInstalledToolIds(item);
         const centralState = text((item.central || {}).state || "unpublished");
         return centralState === "published"
@@ -12400,6 +12436,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function bulkUninstallCandidatesForTool(items, tool) {
       return (Array.isArray(items) ? items : []).filter((item) => {
+        if (skillToolOwner(item)) return false;
         const installed = macInstalledToolIds(item);
         return installed.has(tool.id);
       });
@@ -12497,7 +12534,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           const installed = macInstalledToolIds(item);
           const centralState = text((item.central || {}).state || "unpublished");
           if (installed.has(tool.id)) installedCount += 1;
-          else if (centralState === "published" && effectiveSkillScope(item) !== "project" && skillTargetsTool(item, tool)) installableCount += 1;
+          else if (!skillToolOwner(item) && centralState === "published" && effectiveSkillScope(item) !== "project" && skillTargetsTool(item, tool)) installableCount += 1;
         });
         return { tool, installedCount, installableCount };
       });
@@ -12803,6 +12840,8 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillOwnership(item, location) {
+      const tool = skillToolOwner(item, location);
+      if (tool) return {id:'third-party',label:'三方',source:tool,detail:tool+' 官方托管',customized:false};
       const declared = new Set();
       const declaredSources = [];
       skillManagementRecords(item, location).forEach((record) => {
@@ -12875,6 +12914,8 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 
     function skillPublication(item, location = "local") {
+      const tool = skillToolOwner(item, location);
+      if (tool) return {kind:"tool",label:"工具托管",detail:tool + " · 随工具安装和更新"};
       const plugin = skillPlugin(item, location);
       if (plugin?.kind === "managed") return {kind:"plugin",label:"插件托管",detail:plugin.id + " · 随插件安装和更新"};
       const central = item.central || {};
@@ -12885,8 +12926,9 @@ DASHBOARD_HTML = r"""<!doctype html>
         inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()));
       const digest = central.content_hash;
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
-      const local = installations.filter(pair => pair.storage !== "cursor_builtin" || matches(pair));
-      const builtinNote = local.length < installations.length ? "Cursor 内置同名 Skill，非历史副本" : "";
+      const local = installations.filter(pair => !installationOwner(pair));
+      const builtins = [...new Set(installations.map(installationOwner).filter(Boolean))];
+      const builtinNote = builtins.length ? builtins.join("、") + " 内置同名 Skill，非历史副本" : "";
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
       const matching = local.filter(matches);
       const canonical = local.find(pair => pair.tool_id === "sidecar" && pair.storage === "canonical");
@@ -12902,7 +12944,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const references = pairs => pairs.map(pair => pair.release_version).filter(ref =>
         ref && typeof ref.commit === "string" && ref.commit && ref.content_hash && repository && ref.repository === repository);
       const here = references(local);
-      const refs = here.length ? here : references(skillInstallationPairs(item).filter(pair => pair.storage !== "cursor_builtin" && pair.plugin?.kind !== "managed"));
+      const refs = here.length ? here : references(skillInstallationPairs(item).filter(pair => !installationOwner(pair) && pair.plugin?.kind !== "managed"));
       const release = refs[0];
       if (digest && release && refs.every(ref => ref.content_hash === release.content_hash && ref.commit === release.commit)) {
         const latest = digest === release.content_hash;
@@ -13153,6 +13195,7 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillToolActionPlan(item, toolId) {
+      if (skillToolOwner(item)) return {allowed:false,reason:"工具托管，请通过所属工具安装或更新。",route:"readonly"};
       if (skillPlugin(item)?.kind === "managed") return {allowed:false,reason:"插件托管，请通过所属插件安装或更新。",route:"readonly"};
       const tool = currentDeviceTools().find((entry) => entry.id === toolId);
       if (!tool) {
@@ -13164,7 +13207,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const state = (item.central || {}).state;
       if (state === 'deprecated') return {allowed:false,reason:'仓库已废弃此 Skill。',route:'readonly'};
       if (state === 'published') return skillTargetsTool(item, tool) ? {allowed:true,route:'central'} : {allowed:false,route:'readonly',reason:'此 Skill 未声明适用于该工具。'};
-      const source = macPublishSourcePath(item, false);
+      const source = macPublishSourcePath(item);
       return source ? {allowed:true,route:'local',source} : {allowed:false,route:'readonly',reason:'等待本机助手上报可用来源路径。'};
     }
 
@@ -13185,7 +13228,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       $('tool-action-dialog-title').textContent = `${label} · ${item.skill_id}`;
       $('tool-action-dialog-body').innerHTML = `<p>${active ? (installed.some((pair) => pair.is_symlink) ? '已链接到当前设备工具' : '已安装到当前设备工具') : '尚未安装到当前设备工具'}</p>${installed.map((pair) => `<div class="tool-installed-path">${escapeHtml(String(pair.path || '路径未上报'))}${pair.is_symlink && pair.source_path ? `<small>→ ${escapeHtml(pair.source_path)}</small>` : ''}</div>`).join('')}${!plan.allowed ? `<p class="muted">${escapeHtml(plan.reason)}</p>` : ''}`;
       const writeReady = executorAvailable && executorAllowLocalWrites && !activeToolIconAction;
-      $('tool-action-dialog-actions').innerHTML = (plan.allowed ? `<button type="button" class="primary" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="install" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>${active ? '检查更新 / 重新安装' : '安装到此工具'}</button>` : '') + (active && currentDeviceTools().some((entry) => entry.id === toolId && entry.localInstall) ? `<button type="button" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="remove" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>移除此 Skill</button>` : '');
+      $('tool-action-dialog-actions').innerHTML = (plan.allowed ? `<button type="button" class="primary" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="install" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>${active ? '检查更新 / 重新安装' : '安装到此工具'}</button>` : '') + (active && !skillToolOwner(item) && currentDeviceTools().some((entry) => entry.id === toolId && entry.localInstall) ? `<button type="button" data-skill-id="${escapeHtml(item.skill_id)}" data-tool-id="${escapeHtml(toolId)}" data-action="remove" onclick="runSkillToolAction(this.dataset.skillId,this.dataset.toolId,this.dataset.action)" ${writeReady ? '' : 'disabled'}>移除此 Skill</button>` : '');
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open','');
     }
@@ -13213,7 +13256,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!item || selectValue('skill-inventory-location-filter') === 'other') return;
       const plan = skillToolActionPlan(item,toolId);
       const tool = currentDeviceTools().find((entry) => entry.id === toolId);
-      if (!tool || !tool.localInstall || (action !== 'remove' && !plan.allowed)) return;
+      if (skillToolOwner(item) || !tool || !tool.localInstall || (action !== 'remove' && !plan.allowed)) return;
       closeToolActionDialog();
       activeToolIconAction = true;
       try {
@@ -13249,7 +13292,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (active && currentDevice) installedCount++;
         const state = active ? (linked ? '已链接' : '已安装') : (currentDevice ? '未安装' : '仓库适用');
         const plan = otherDevice ? {allowed:false,route:'readonly'} : skillToolActionPlan(item,tool.id);
-        const action = otherDevice ? '只读上报' : (active ? '点击查看安装或更新' : (plan.route === 'setup' ? '点击引入此工具' : (plan.allowed ? '点击安装' : (plan.reason || '只读'))));
+        const action = otherDevice ? '只读上报' : (active ? (skillToolOwner(item) ? '点击查看托管路径' : '点击查看安装或更新') : (plan.route === 'setup' ? '点击引入此工具' : (plan.allowed ? '点击安装' : (plan.reason || '只读'))));
         const label = `${tool.label} · ${state} · ${action}`;
         const classes = `skill-tool-presence tool-icon-button ${active ? 'installed' : (plan.allowed ? 'available' : (currentDevice ? 'unreported' : 'declared'))}`;
         const content = `${toolIconSvg(tool.id)}<span class="tool-icon-state" aria-hidden="true">${active ? (linked ? '↗' : '✓') : (plan.allowed ? '+' : (currentDevice ? '−' : ''))}</span><span class="sr-only">${escapeHtml(label)}</span>`;
@@ -13434,6 +13477,7 @@ DASHBOARD_HTML = r"""<!doctype html>
               content_hash: skill.content_hash,
               publish_content_hash: skill.publish_content_hash,
               storage: skill.storage || "unknown",
+              managed_by: skill.managed_by || null,
               plugin: skill.plugin || null,
               release_version: skill.release_version,
               risk_level: skill.risk_level,
@@ -13447,9 +13491,9 @@ DASHBOARD_HTML = r"""<!doctype html>
               project_name: skill.project_name,
               project_id: skill.project_id,
           }).filter(([, value]) => value != null));
-          // User skills take priority over unrelated same-name Cursor built-ins.
-          if (existingIndex >= 0 && liveInstallation.storage === "cursor_builtin" &&
-              entry.installations[existingIndex].storage !== "cursor_builtin") return;
+          // Preserve the user's independent installation when a tool ships a homonym.
+          if (existingIndex >= 0 && installationOwner(liveInstallation) &&
+              !installationOwner(entry.installations[existingIndex])) return;
           if (existingIndex < 0) entry.installations.push(liveInstallation);
           else entry.installations[existingIndex] = liveInstallation;
           entry.name = entry.name || skill.name || skillId;
@@ -13471,6 +13515,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           .filter(Boolean)).values()].sort((a, b) => text(a.key).localeCompare(text(b.key)));
         return {
           ...item,
+          tool_managed: Boolean(skillToolOwner(item,'all')),
           plugin_managed: skillPlugin(item,'all')?.kind === 'managed',
           installed_tools: installedTools,
           installed_devices: installedDevices,
@@ -13487,7 +13532,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       return {
         total: items.length,
         published: items.filter((item) => (item.central || {}).state === "published").length,
-        unpublished: items.filter(item => item.central?.state === "unpublished" && !item.plugin_managed).length,
+        unpublished: items.filter(item => item.central?.state === "unpublished" && !item.plugin_managed && !item.tool_managed).length,
+        tool_managed: items.filter(item => item.tool_managed).length,
         plugin_managed: items.filter(item => item.plugin_managed).length,
         project: items.filter((item) => effectiveSkillScope(item) === "project").length,
         items,
@@ -13530,8 +13576,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         return '<div class="skill-row-publication" role="status"><small>远程仓库</small><strong class="skill-publication-state confirming">已上传 · 等待仓库确认</strong></div>';
       }
       const publication = skillPublication(item, selectValue("skill-inventory-location-filter"));
-      if (publication.kind === "plugin") {
-        return `<div class="skill-row-publication"><strong class="skill-publication-state plugin">插件托管</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span></div>`;
+      if (["plugin","tool"].includes(publication.kind)) {
+        return `<div class="skill-row-publication"><strong class="skill-publication-state ${publication.kind}">${publication.label}</strong><span class="skill-row-version">${escapeHtml(publication.detail)}</span></div>`;
       }
       const labels = {published:"已发布", changed:"已发布 · 本机有差异", unpublished:"未发布", retired:"已废弃", unknown:"状态待确认"};
       const plan = skillRowPublishPlan(item);
@@ -13548,7 +13594,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function renderSkillInventoryRow(item) {
       const location = selectValue("skill-inventory-location-filter");
-      const readOnly = location === "other";
+      const readOnly = location === "other" || Boolean(skillToolOwner(item, location));
       const pending = Number(item.pending || 0) > 0;
       const effectiveScope = effectiveSkillScope(item);
       const reviewAction = pending
@@ -13661,17 +13707,20 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function macInstallableTools(item, installed, centralState) {
+      if (skillToolOwner(item)) return [];
       if (centralState !== "published" || effectiveSkillScope(item) === "project") return [];
       return skillInventoryLocalInstallTools()
         .filter((tool) => !installed.has(tool.id) && skillTargetsTool(item, tool));
     }
 
     function macUninstallableTools(item, installed) {
+      if (skillToolOwner(item)) return [];
       return skillInventoryLocalInstallTools()
         .filter((tool) => installed.has(tool.id));
     }
 
     function macUnpublishedInstallTools(item, installed) {
+      if (skillToolOwner(item)) return [];
       return skillInventoryLocalInstallTools()
         .filter((tool) => !installed.has(tool.id));
     }
@@ -13684,15 +13733,11 @@ DASHBOARD_HTML = r"""<!doctype html>
         .filter(Boolean));
     }
 
-    function macPublishSourcePath(item, allowBuiltin = true) {
+    function macPublishSourcePath(item) {
       const installations = Array.isArray(item.installations) ? item.installations : [];
       const candidates = installations.filter(pair => pair.device_id === currentClientId()
         && (!pair.state || pair.state === "installed") && typeof pair.path === "string" && pair.path.trim());
-      const local = candidates.filter(pair => pair.storage !== "cursor_builtin" && pair.plugin?.kind !== "managed");
-      // Built-ins can seed a new repository entry. Never use them for an update or a tool install.
-      if (!local.length && allowBuiltin && item.central?.state === "unpublished") {
-        return candidates.find(pair => pair.plugin?.kind !== "managed" && pair.tool_id === "cursor" && pair.storage === "cursor_builtin")?.path || "";
-      }
+      const local = candidates.filter(pair => !installationOwner(pair) && pair.plugin?.kind !== "managed");
       const order = ["cc-switch", "codex", "cursor", "claude-code", "qoder", "doubao", "workbuddy", "deepseek-harness", "skillshub"];
       for (const toolId of order) {
         const found = local.find((installed) => text(installed.tool_id) === toolId);
@@ -13703,7 +13748,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
     function unpublishedTriageKind(item) {
       const centralState = text((item.central || {}).state || "unpublished");
-      if (centralState !== "unpublished" || skillPlugin(item)?.kind === "managed") return "";
+      if (centralState !== "unpublished" || skillToolOwner(item) || skillPlugin(item)?.kind === "managed") return "";
       const scope = effectiveSkillScope(item);
       if (scope === "project") return "project";
       if (scope === "device-private") return "private";
@@ -13966,6 +14011,11 @@ DASHBOARD_HTML = r"""<!doctype html>
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || "analyze failed");
+        if (payload.managed_by) {
+          setLocalSkillStatus("tool", "工具托管", "yellow");
+          setLocalSkillResult(payload.skill_id, "请通过 " + payload.managed_by + " 安装或更新。");
+          return;
+        }
         if (payload.plugin?.kind === "managed") {
           setLocalSkillStatus("plugin", "插件托管", "yellow");
           setLocalSkillResult(payload.skill_id, "请通过所属插件 " + payload.plugin.id + " 安装或更新。");

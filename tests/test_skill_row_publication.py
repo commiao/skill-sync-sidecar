@@ -10,7 +10,7 @@ from skill_sync_sidecar.dashboard import DASHBOARD_HTML
 class SkillRowPublicationTest(unittest.TestCase):
     def run_js(self, names, script):
         functions = []
-        for name in ["skillPlugin", *names]:
+        for name in ["installationOwner", "skillToolOwner", "skillPlugin", *names]:
             start = re.search(r"    (?:async )?function " + name + r"\(", DASHBOARD_HTML).start()
             rest = DASHBOARD_HTML[start:]
             end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", rest[1:])
@@ -83,12 +83,19 @@ assert.equal(skillPublication(homonym).kind,'published');
 assert.ok(skillRowPublicationStatus(homonym).includes('Cursor 内置同名 Skill，非历史副本'));
 assert.equal(skillRowPublishPlan(homonym).allowed,false);
 const fresh={...item,skill_id:'automate',installations:[{...builtin,path:'/skills-cursor/automate'}]};
-assert.equal(skillRowPublishPlan(fresh).sourcePath,'/skills-cursor/automate');
-assert.ok(skillRowPublicationStatus(fresh).includes('发布到远程仓库'));
-assert.deepEqual(bulkPublishCandidates([fresh,homonym]),[fresh]);
+const lark={...item,installations:[{...copy('codex','x','/user/lark'),managed_by:'飞书 / Lark'}]};
+for(const managed of [fresh,lark]){
+ assert.equal(skillRowPublishPlan(managed).allowed,false);
+ assert.ok(skillRowPublicationStatus(managed).includes('工具托管'));
+ assert.ok(!/未发布|inventory-publish-button/.test(skillRowPublicationStatus(managed)));
+ assert.equal(macPublishSourcePath(managed),'');
+ assert.equal(skillPublication(managed,'repository').kind,'unpublished');
+ assert.equal(skillPublication({...managed,installations:managed.installations.map(a=>({...a,device_id:'nas'}))},'other').kind,'tool');
+}
+assert.deepEqual(bulkPublishCandidates([fresh,homonym,lark,item]),[item]);
 const saved={...fresh,central:{state:'published',content_hash:'other'}};
-assert.ok(skillRowPublicationStatus(saved).includes('版本一致'));
-assert.ok(!skillRowPublicationStatus(saved).includes('内置同名'));
+assert.equal(skillPublication(saved).kind,'tool');
+assert.equal(skillPublication(saved,'repository').kind,'published');
 assert.equal(skillRowPublishPlan(saved).allowed,false);
 assert.equal(macPublishSourcePath(fresh,false),'');
 assert.equal(macPublishSourcePath({...fresh,installations:[builtin,copy('qoder','local','/user/automate')]}),'/user/automate');
