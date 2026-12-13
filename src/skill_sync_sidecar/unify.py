@@ -17,6 +17,7 @@ from .protect import make_readonly, move_path
 from .release_versions import release_version
 from .remote import join_remote_path
 from .scanner import scan_skill
+from .stage import stage_skill
 from .tool_registry import managed_tool_roots
 
 
@@ -66,11 +67,12 @@ def _package(record, destination, digest):
         raise LocalSkillError("发布包已变化，请刷新重试")
 
 
-def _replace(entries, staged, canonical, replace_canonical):
+def _replace(entries, staged, canonical, replace_canonical, *, new_links=None):
     root = sidecar_state_dir() / "desktop-link-migrations"
     root.mkdir(parents=True, exist_ok=True)
     backup = Path(mkdtemp(prefix="unify-", dir=root))
     paths = {key: item.path for key, item in entries.items() if key != "sidecar"}
+    paths.update(new_links or {})
     if replace_canonical:
         paths = {"sidecar": canonical, **paths}
     (backup / "plan.json").write_text(json.dumps({k: str(v) for k, v in paths.items()}))
@@ -105,6 +107,65 @@ def _replace(entries, staged, canonical, replace_canonical):
                 move_path(old, path)
         raise
     return str(backup)
+
+
+def distribute_first_publish(merged, name, digest):
+    """Adopt only the selected global package after a successful dashboard upload."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name):
+        raise LocalSkillError("无效 Skill 名称")
+    entry, = [s for s in merged["snapshot_index"]["skills"] if s["skill_id"] == name]
+    if (entry["scope"] != "global" or entry["content_hash"] != digest
+            or entry["archive"] not in merged["approved_archive_paths"]):
+        raise LocalSkillError("发布包与本次上传不一致")
+    canonical = configured_local_root().expanduser().resolve() / name
+    enabled = {key for key, *_ in managed_tool_roots()} | {"cc-switch"}
+    tools = sorted((t for t in configured_tools() if t.tool_id in enabled and t.mode == "link"
+                    and t.aliases.intersection(entry["targets"]) and t.root.is_dir()
+                    and t.root.resolve() != canonical.parent), key=lambda t: t.tool_id)
+    state = sidecar_state_dir()
+    state.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=state, prefix=".first-publish-") as tmp, ExitStack() as locks:
+        staged = Path(stage_skill(merged["snapshot_dir"], Path(tmp), entry).output_path)
+        if _read(staged, name).content_hash != digest:
+            raise LocalSkillError("本机正本校验失败")
+        for tool in tools:
+            locks.enter_context(tool_lock(tool.tool_id))
+        entries = {}
+        if os.path.lexists(canonical):
+            current = _read(canonical, name)
+            if publication_content_hash(current) != digest:
+                raise LocalSkillError("同名本机正本内容不同，已保留")
+            entries["sidecar"] = current
+        new_links, conflicts, linked = {}, [], []
+        for tool in tools:
+            path = tool.root / name
+            key = tool.tool_id
+            if tool.root.resolve() != tool.root:
+                conflicts.append(key)
+                continue
+            if path.is_symlink():
+                if os.path.realpath(path) != str(canonical):
+                    conflicts.append(key)
+                    continue
+            elif os.path.lexists(path):
+                try:
+                    record = _read(path, name)
+                    if publication_content_hash(record) != digest:
+                        conflicts.append(key)
+                        continue
+                except (OSError, LocalSkillError):
+                    conflicts.append(key)
+                    continue
+                entries[key] = record
+            else:
+                new_links[key] = path
+            linked.append(key)
+        canonical.parent.mkdir(parents=True, exist_ok=True)
+        update = "sidecar" not in entries or entries["sidecar"].content_hash != digest
+        backup = _replace(entries, staged, canonical, update, new_links=new_links)
+        if not update:
+            make_readonly(canonical)
+        return dict(ok=not conflicts, linked=linked, conflicts=conflicts, backup_path=backup)
 
 
 def unify_local_skill(payload, remote, prefix, *, yes=False, allow_publish=False):

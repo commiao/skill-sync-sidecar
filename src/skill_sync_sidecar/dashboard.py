@@ -10878,10 +10878,11 @@ DASHBOARD_HTML = r"""<!doctype html>
           will: [
             `把已勾选的 ${skillIds.length} 个本机 skill 发布到中央仓库。`,
             `本次包括：${names}。`,
+            "开启本机写入时，首次发布的全局 Skill 会自动建立本机正本，并为适用工具创建软链。",
             "完成后自动刷新本机和中央仓库状态。",
           ],
           willNot: [
-            "不会安装到 OpenClaw、Windows 或其他工具。",
+            "不会直接安装到其他设备。",
             "不会删除中央仓库已有内容。",
             "不会把项目级 skill 当作全局发布动作。",
           ],
@@ -10894,7 +10895,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         }
         setReviewFeedback("yellow", "正在批量发布", `正在把 ${names} 写入中央仓库；完成后会刷新状态。`);
         setExecutorStatus("publishing", `正在发布 ${skillIds.length} 个 skill 到中央仓库。`, "yellow");
-        const published = [];
+        const published = [], incomplete = [];
         for (const candidate of candidates) {
           const response = await fetch(`${EXECUTOR_URL}/api/local-skill/publish`, {
             method: "POST",
@@ -10907,7 +10908,10 @@ DASHBOARD_HTML = r"""<!doctype html>
             throw new Error(`${candidate.skillId}: ${executorErrorDetail(payload)}`);
           }
           published.push(candidate.skillId);
-          rememberSkillRowFeedback(candidate.skillId, "green", "已发布到中央仓库", "中央仓库状态正在刷新；需要安装到工具时再在清单中勾选。", { render: false });
+          const warn = payload.distribution?.ok === false;
+          if (warn) incomplete.push(candidate.skillId);
+          rememberSkillRowFeedback(candidate.skillId, warn ? "yellow" : "green", "已发布到中央仓库",
+            warn ? "本机分发未完成，请核对本机正本和工具副本。" : "正在刷新仓库及工具状态。", { render: false });
         }
         showExecutorOutput(formatExecutorResult({
           ok: true,
@@ -10915,7 +10919,8 @@ DASHBOARD_HTML = r"""<!doctype html>
           published: published.length,
           skill_ids: published,
         }));
-        setReviewFeedback("green", `已发布 ${published.length} 个 skill`, "中央仓库状态正在刷新；需要安装到工具时再在清单中勾选。");
+        setReviewFeedback(incomplete.length ? "yellow" : "green", `已发布 ${published.length} 个 skill`,
+          incomplete.length ? `本机分发未完成的 Skill 有 ${compactSkillList(incomplete)}。` : "正在刷新仓库及工具状态。");
         setExecutorStatus("published", `${published.length} 个 skill 已发布到中央仓库。`, "green");
         await refreshLocalWorkspace({ quiet: true });
         await refresh(true);
@@ -11184,8 +11189,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         savePendingSkillPublications();
         const detail = confirmed ? `已核对仓库发布内容，上传版本 ${receipt.snapshotId}。`
           : `已收到版本 ${receipt.snapshotId} 的上传回执。仓库清单仍待核实，请刷新后再决定是否更新。`;
-        rememberSkillRowFeedback(id, confirmed ? "green" : "yellow",
-          confirmed ? "仓库已确认本次发布内容" : "已上传 · 确认超时", detail);
+        rememberSkillRowFeedback(id, confirmed && !receipt.localWarning ? "green" : "yellow",
+          confirmed ? "仓库已确认本次发布内容" : "已上传 · 确认超时", detail + (receipt.localNote || ""));
       }
     }
 
@@ -11308,10 +11313,11 @@ DASHBOARD_HTML = r"""<!doctype html>
             `把 ${currentClientName()} 上的 ${skillId} 保存到共享库。`,
             `来源：${sourcePath}`,
             "只处理这一个 skill。",
+            ...(dryRunPayload.distribution?.planned ? ["自动建立本机只读正本，为适用工具创建软链。相同副本先备份，有差异的副本保留。"] : []),
             "完成后自动刷新本机和共享库状态。",
           ],
           willNot: [
-            "不会安装到 OpenClaw、Windows 或其他工具。",
+            dryRunPayload.distribution?.planned ? "不会直接安装到其他设备。" : "不会安装到 OpenClaw、Windows 或其他工具。",
             "不会删除共享库已有内容。",
             "不会把项目级 skill 当作全局安装动作。",
           ],
@@ -11331,12 +11337,17 @@ DASHBOARD_HTML = r"""<!doctype html>
           skillPublishFeedback(skillId, "yellow", "发布结果待核实", "执行器没有返回有效的上传记录，请刷新并核对仓库后再操作。");
           setExecutorStatus("unknown", "上传记录待核实。", "yellow");
         } else {
+          const dist = payload.distribution;
+          const localNote = !dist ? "" : dist.ok
+            ? `本机正本已就绪，已链接 ${dist.linked.length} 个工具目录。`
+            : `本机分发未完成。${dist.error || "已保留有差异的副本 " + (dist.conflicts || []).join("、")}`;
           pendingSkillPublications.set(skillId, {
             snapshotId:payload.snapshot_id, digest:(payload.item || {}).local_hash, at:Date.now(),
+            localWarning:dist?.ok === false, localNote,
           });
           savePendingSkillPublications();
           skillPublishFeedback(skillId, "yellow", "已上传 · 等待仓库确认",
-            `已写入 ${payload.uploaded_files} 个文件，版本 ${payload.snapshot_id}。正在自动核对仓库清单。`);
+            `已写入 ${payload.uploaded_files} 个文件，版本 ${payload.snapshot_id}。正在自动核对仓库清单。${localNote}`);
           setExecutorStatus("published", `${skillId} 已上传到远程仓库。`, "green");
         }
         await Promise.all([refreshLocalWorkspace(), refresh(true)]);
@@ -13955,7 +13966,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         return;
       }
       if (realPublish) {
-        const typed = window.prompt(`将 ${lastLocalSkillAnalysis.skill_id} 保存到共享库。请输入 PUBLISH 确认：`);
+        const typed = window.prompt(`将 ${lastLocalSkillAnalysis.skill_id} 保存到共享库。开启本机写入时，首次发布全局 Skill 将自动建立本机正本和工具软链。请输入 PUBLISH 确认：`);
         if (typed !== "PUBLISH") {
           setLocalSkillDetail([]);
           setLocalSkillStatus("cancelled", "已取消保存，没有写入共享库。", "yellow");
@@ -13975,11 +13986,16 @@ DASHBOARD_HTML = r"""<!doctype html>
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || "publish failed");
+        if (payload.distribution?.ok === false) {
+          setLocalSkillStatus("published", "共享库已更新，本机分发未完成。", "yellow");
+          setLocalSkillResult(payload.skill_id, payload.distribution.error || "已保留有差异的副本 " + (payload.distribution.conflicts || []).join("、"));
+          return;
+        }
         setLocalSkillStatus(realPublish ? "published" : "publish ok", realPublish ? "共享库已更新。" : "检查通过，可以保存到共享库。", "green");
         setLocalSkillResult(
           `${payload.skill_id}：${realPublish ? "已保存到共享库。" : (payload.safe_to_push ? "检查通过，可以保存。" : "需要复核后再保存。")}`,
           realPublish
-            ? "下一步：共享库已更新；其他设备会通过 sidecar 拉取，本机其他工具可在 Skill 清单里勾选安装。"
+            ? (payload.distribution?.ok ? "本机正本和适用工具软链已就绪。" : "请在 Skill 清单查看各工具安装状态。")
             : (payload.safe_to_push
               ? "下一步：点“保存到共享库”，输入 PUBLISH 后写入共享库。"
               : "下一步：打开“查看保存明细”，确认风险后再决定是否保存。"),

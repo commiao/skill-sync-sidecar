@@ -59,6 +59,92 @@ class UnifyTest(unittest.TestCase):
         self.data["revision"] = result["revision"]
         return result
 
+    def publish_new(self, *, yes=True, writes=True):
+        from skill_sync_sidecar.operator_executor import publish_selected_tool_skill
+        with patch("skill_sync_sidecar.operator_executor._local_publish_remote", return_value=(self.remote, "")), \
+                patch("skill_sync_sidecar.operator_executor.configured_base_record", return_value=None):
+            return publish_selected_tool_skill(self.source, yes=yes, allow_local_writes=writes)
+
+    def new_source(self):
+        self.source = self.root / ".cursor/skills-cursor/fresh"
+        self.source.mkdir(parents=True)
+        (self.source / "SKILL.md").write_text("---\nname: fresh\ndescription: fresh\n---\nnew")
+        (self.source / "manifest.json").write_text(json.dumps({"targets": ["tool", "other"]}))
+        self.fresh = self.central.parent / "fresh"
+        self.links = [p.parent / "fresh" for p in (self.tool, self.other)]
+
+    def test_first_upload_stages_only_the_uploaded_skill_and_links_it(self):
+        from skill_sync_sidecar.protect import is_readonly
+        self.new_source()
+        self.assertTrue(self.publish_new(yes=False)["distribution"]["planned"])
+        self.assertFalse(self.fresh.exists())
+        self.assertFalse(any(p.exists() for p in self.links))
+        receipt = self.publish_new()
+        self.assertTrue(receipt["distribution"]["ok"], receipt)
+        self.assertTrue(is_readonly(self.fresh))
+        self.assertEqual(unify._read(self.fresh, "fresh").content_hash, receipt["item"]["local_hash"])
+        for path in self.links:
+            self.assertTrue(path.is_symlink() and path.samefile(self.fresh))
+        self.assertFalse(self.source.is_symlink())
+        self.assertFalse(self.tool.is_symlink())
+        self.assertTrue((self.tool / "SKILL.md").read_text().endswith("latest"))
+
+    def test_matching_tool_is_backed_up_and_conflict_is_preserved(self):
+        self.new_source()
+        self.source.rename(self.links[0])
+        self.source = self.links[0]
+        self.links[1].mkdir()
+        (self.links[1] / "SKILL.md").write_text("different")
+        result = self.publish_new()["distribution"]
+        self.assertEqual(result["conflicts"], ["other"])
+        self.assertTrue(self.source.is_symlink() and self.source.samefile(self.fresh))
+        self.assertTrue((Path(result["backup_path"]) / "tool/fresh/SKILL.md").is_file())
+        self.assertEqual((self.links[1] / "SKILL.md").read_text(), "different")
+
+    def test_no_implicit_local_write_without_permission_or_on_failed_upload(self):
+        self.new_source()
+        with patch("skill_sync_sidecar.local_skill.upload_snapshot", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                self.publish_new()
+        self.assertFalse(self.fresh.exists())
+        self.assertIsNone(self.publish_new(writes=False)["distribution"])
+        self.assertFalse(self.fresh.exists())
+
+    def test_first_upload_respects_targets_and_foreign_links(self):
+        self.new_source()
+        (self.source / "manifest.json").write_text(json.dumps({"targets": ["tool"]}))
+        self.links[0].symlink_to(self.other)
+        dist = self.publish_new()["distribution"]
+        self.assertEqual(dist["conflicts"], ["tool"])
+        self.assertTrue(self.links[0].samefile(self.other))
+        self.assertFalse(self.links[1].is_symlink())
+        self.assertTrue(self.fresh.is_dir())
+
+    def test_first_upload_never_replaces_a_different_canonical(self):
+        self.new_source()
+        self.fresh.mkdir()
+        doc = self.fresh / "SKILL.md"
+        doc.write_text("independent change")
+        receipt = self.publish_new()
+        self.assertFalse(receipt["distribution"]["ok"])
+        self.assertEqual(doc.read_text(), "independent change")
+        self.assertFalse(any(p.is_symlink() for p in self.links))
+
+    def test_partial_link_failure_rolls_back_and_preserves_publish_receipt(self):
+        self.new_source()
+        real_link = Path.symlink_to
+        def fail_second(path, *args, **kwargs):
+            if path == self.links[0]:
+                raise OSError("link failed")
+            return real_link(path, *args, **kwargs)
+        with patch.object(Path, "symlink_to", fail_second):
+            receipt = self.publish_new()
+        self.assertEqual(receipt["mode"], "publish")
+        self.assertEqual(receipt["distribution"], {"ok": False, "error": "link failed"})
+        self.assertFalse(self.fresh.exists())
+        self.assertFalse(any(p.is_symlink() for p in self.links))
+        self.assertEqual(json.loads(self.remote.get_bytes("index.json"))["snapshot_id"], receipt["snapshot_id"])
+
     def test_manual_install_from_repository_reuses_local_copy(self):
         from skill_sync_sidecar.apply import _apply_item
         target = self.root / "new/demo"

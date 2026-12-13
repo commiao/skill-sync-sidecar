@@ -389,7 +389,9 @@ def local_publish_root_for_source(source_path: Path, skill_id: str) -> Path:
 _tool_publish_lock = Lock()
 
 
-def publish_selected_tool_skill(source: Path, *, yes: bool = False) -> dict:
+def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_writes: bool = False) -> dict:
+    from .unify import distribute_first_publish
+
     analysis = analyze_local_skill(source)
     skill_id = analysis["skill_id"]
     local_root = local_publish_root_for_source(source, skill_id)
@@ -411,6 +413,7 @@ def publish_selected_tool_skill(source: Path, *, yes: bool = False) -> dict:
         return publish_local_skill(
             local_root, snapshot, skill_id, remote, remote_prefix=prefix,
             last_applied_record=configured_base_record(), record_base=False, yes=yes,
+            on_first_publish=distribute_first_publish if allow_local_writes else None,
         )
 
 
@@ -1009,7 +1012,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish-dry-run":
-                    result = publish_selected_tool_skill(_payload_path(payload))
+                    result = publish_selected_tool_skill(_payload_path(payload), allow_local_writes=allow_local_writes)
                     self._send_json(200, result)
                     return
                 if path == "/api/local-skill/publish":
@@ -1020,7 +1023,7 @@ def serve_operator_executor(host: str, port: int, repo_root: Path, *, allow_publ
                     if confirm != "PUBLISH":
                         self._send_json(400, {"ok": False, "error": "confirm must be PUBLISH"})
                         return
-                    result = publish_selected_tool_skill(_payload_path(payload), yes=True)
+                    result = publish_selected_tool_skill(_payload_path(payload), yes=True, allow_local_writes=allow_local_writes)
                     self._send_json(200, result)
                     return
                 if path == "/api/legacy-skillshub-migration":
