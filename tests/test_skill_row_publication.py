@@ -10,7 +10,7 @@ from skill_sync_sidecar.dashboard import DASHBOARD_HTML
 class SkillRowPublicationTest(unittest.TestCase):
     def run_js(self, names, script):
         functions = []
-        for name in names:
+        for name in ["skillPlugin", *names]:
             start = re.search(r"    (?:async )?function " + name + r"\(", DASHBOARD_HTML).start()
             rest = DASHBOARD_HTML[start:]
             end = re.search(r"\n    (?:async )?function |\n    const |\n    \$\(", rest[1:])
@@ -30,6 +30,18 @@ const item={skill_id:'example',central:{state:'unpublished'},installations:[copy
 let html=skillRowPublicationStatus(item);
 assert.ok(html.includes('未发布'));assert.ok(html.includes('发布到远程仓库'));assert.ok(html.includes('/local/&quot;example'));
 assert.equal(skillRowPublishPlan(item).sourcePath,'/local/"example');
+const plugin={...item,installations:[{...copy('cursor','a','/local/example'),plugin:{id:'another',kind:'managed'}}]};
+assert.ok(skillRowPublicationStatus(plugin).includes('插件托管'));
+assert.ok(!/未发布|inventory-publish-button/.test(skillRowPublicationStatus(plugin)));
+assert.deepEqual(bulkPublishCandidates([plugin,item]),[item]);
+assert.equal(macPublishSourcePath(plugin),'');
+assert.equal(skillRowPublishPlan(plugin).allowed,false);
+const separate={...plugin,installations:[...plugin.installations,copy('qoder','b','/own/example')]};
+assert.equal(skillRowPublishPlan(separate).sourcePath,'/own/example');
+assert.equal(skillPublication({...plugin,central:{state:'published',content_hash:'x'}},'repository').kind,'published');
+const peer={...item,installations:[...item.installations,{...plugin.installations[0],device_id:'win'}]};
+assert.equal(skillPublication(peer,'other').kind,'plugin');
+assert.equal(skillPublication(peer,'local').kind,'unpublished');
 const changed={...item,central:{state:'published',content_hash:'old'},installations:[copy('codex','old','/unchanged'),copy('cursor','new','/changed'),copy('qoder','foreign','/foreign','nas')]};
 assert.equal(skillRowPublishPlan(changed).sourcePath,'/changed');
 assert.ok(skillRowPublicationStatus(changed).includes('更新到远程仓库'));

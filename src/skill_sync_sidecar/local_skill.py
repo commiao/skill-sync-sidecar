@@ -14,6 +14,7 @@ from .protect import copy_tree_writable, remove_path
 from .config import ConfigError, configured_local_root
 from .approved_push import _assert_remote_matches_cache, _build_merged_snapshot, _snapshot_id, _write_sync_base_record
 from .model import SkillFile, SkillRecord
+from .plugin_source import plugin_source
 from .project_tools import project_tool_root
 from .remote import Remote, build_upload_plan, upload_snapshot
 from .scanner import hash_skill_files, is_excluded, scan_skill
@@ -115,6 +116,7 @@ def analyze_local_skill(
         "record_type": "skill-sync-local-skill-analysis",
         "mode": "analysis",
         "source_path": str(source),
+        "plugin": plugin_source(source),
         "skill_id": skill_id,
         "name": manifest_data.get("name"),
         "description": manifest_data.get("description"),
@@ -192,6 +194,8 @@ def publish_local_skill(
     local_skill_dir = (local_root.expanduser() / normalized).resolve()
     if not local_skill_dir.exists():
         raise LocalSkillError(f"local skill is not installed in canonical root: {local_skill_dir}")
+    if (plugin_source(local_skill_dir) or {}).get("kind") == "managed":
+        raise LocalSkillError("插件托管的 Skill 请通过所属插件更新，不能单独发布")
     local_record = scan_skill("local-publish", local_skill_dir, local_skill_dir / "SKILL.md")
     local_risk = _risk_summary(local_record, local_skill_dir)
     if local_risk.get("level") == "error":

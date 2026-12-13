@@ -393,6 +393,8 @@ def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_
     from .unify import distribute_first_publish
 
     analysis = analyze_local_skill(source)
+    if (analysis.get("plugin") or {}).get("kind") == "managed":
+        raise LocalSkillError("插件托管的 Skill 请通过所属插件更新，不能单独发布")
     skill_id = analysis["skill_id"]
     local_root = local_publish_root_for_source(source, skill_id)
     builtin_root = Path.home() / ".cursor" / "skills-cursor"
