@@ -8,6 +8,7 @@ from typing import Iterable, Mapping, Optional
 from .config import configured_local_root, sidecar_skills_root
 from .local_skill import publication_content_hash
 from .model import SkillRecord
+from .plugin_source import plugin_source
 from .release_versions import release_version
 from .scanner import scan_roots
 from .project_tools import observed_project_roots
@@ -180,6 +181,7 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
         items.append(
             {
                 "storage": storage,
+                "plugin": plugin_source(record.path),
                 "skill_id": skill.get("skill_id"),
                 "name": skill.get("name"),
                 "description": skill.get("description"),
