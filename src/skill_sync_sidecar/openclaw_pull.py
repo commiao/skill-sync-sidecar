@@ -67,7 +67,13 @@ def _pull_one(root, cache, snapshot, entry, item, local, backups, dry_run):
     if local:
         if not item["local_hash"] or local.content_hash != item["local_hash"]:
             raise ValueError("local version changed since planning")
-        if local.scope != "global" or _protected(local):
+        # OpenClaw keeps its global skills under a Git workspace. The generic
+        # scanner infers project scope there even for legacy, manifestless
+        # copies. Only a matching prior base and a verified global package can
+        # migrate that case. Never disregard an explicit local manifest.
+        legacy = (local.scope == "project" and not os.path.lexists(dest / "manifest.json")
+                  and item["base_hash"] == local.content_hash)
+        if (local.scope != "global" and not legacy) or _protected(local):
             raise ValueError("protected local installation")
     elif item["local_hash"] or os.path.lexists(dest):
         raise ValueError("missing or occupied destination")

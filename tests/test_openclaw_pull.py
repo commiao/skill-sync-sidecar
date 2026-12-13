@@ -143,3 +143,22 @@ class OpenClawPullTest(unittest.TestCase):
         self.skill(self.source, "old", "v2", targets=["cursor"])
         self.assertEqual(self.cycle(allow_new=False)["applied"], 0)
         self.assertEqual(self.base.read_bytes(), before)
+
+    def test_workspace_inference_does_not_override_verified_legacy_base(self):
+        self.local = self.root / "clawd/skills"
+        self.skill(self.local, "old", "v1")
+        self.skill(self.local, "explicit", "v1", scope="project")
+        (self.local.parent / ".git").mkdir()
+        (self.local.parent / "AGENTS.md").write_text("workspace")
+        (self.local / "old/manifest.json").unlink()
+        before = self.hashes()
+        self.base.write_text(json.dumps({"applied": [
+            {"skill_id": n, "content_hash": h} for n, h in before.items()
+        ]}))
+        self.skill(self.source, "explicit", "v2")
+        cycle = self.cycle(allow_new=False)
+        self.assertEqual(set(cycle["receipts"]), {"old"})
+        self.assertTrue((self.local / "old/SKILL.md").read_text().endswith("v2"))
+        self.assertIn("explicit", cycle["failed"])
+        self.assertEqual(self.hashes()["explicit"], before["explicit"])
+        self.assertEqual(self.cycle(allow_new=False)["applied"], 0)
