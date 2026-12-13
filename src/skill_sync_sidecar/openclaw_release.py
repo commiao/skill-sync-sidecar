@@ -23,7 +23,8 @@ def files(runtime):
     python = runtime / 'venv-0.1.3/bin/python'
     return {
         SYNC + '.d/retention-release.conf': ('[Service]\nEnvironment=PYTHONPATH=%s/src\n'
-              'Environment=SKILL_SYNC_OPENCLAW_PULL=1\n') % current,
+              'Environment=SKILL_SYNC_OPENCLAW_PULL=1\n'
+              'Environment=SKILL_SYNC_OPENCLAW_RECOVERY=1\n') % current,
         PEER + '.d/retention-release.conf': ('[Service]\nEnvironment=PYTHONPATH=%s/src\n'
               'ExecStart=\nExecStart=%s/scripts/publish-openclaw-local-peer-status.sh\n') % (current, current),
         'openclaw-skill-sync-retention.service': ('[Unit]\nDescription=Retain generated skill sync reports\n'

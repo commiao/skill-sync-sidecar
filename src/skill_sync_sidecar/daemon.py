@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from .openclaw_recovery import configure_recovery
 from .remote import Remote
 from .sync_cycle import run_sync_cycle
 
@@ -35,6 +36,7 @@ def run_sync_daemon(
     cycles: List[Dict[str, object]] = []
     count = 0
     current_base_record = last_applied_record
+    remote, recovery = configure_recovery(remote, target, writer_policy, dry_run)
 
     while max_cycles is None or count < max_cycles:
         _write_state_file(
@@ -53,6 +55,8 @@ def run_sync_daemon(
                 active_cycle={"cycle": count + 1, "status": "running"},
             ),
         )
+        if recovery is not None:
+            recovery.event = None
         try:
             result = run_sync_cycle(
                 local_root,
@@ -74,6 +78,8 @@ def run_sync_daemon(
             cycle = _cycle_summary(result)
         except Exception as exc:
             cycle = _cycle_error_summary(exc)
+        if recovery is not None and recovery.event is not None:
+            cycle["network_recovery"] = recovery.event
         # 同步出错时正本状态不确定，不扇出；OpenClaw blocked 周期可能已安全拉取部分条目
         if fanout is not None and cycle["status"] in {"complete", "blocked", "dry_run"}:
             cycle["fanout"] = fanout()
