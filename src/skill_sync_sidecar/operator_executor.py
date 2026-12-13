@@ -14,6 +14,7 @@ from threading import Lock
 from typing import Optional, Sequence
 
 from .protect import move_path
+from .tool_source import tool_owner
 from .central_lifecycle import (
     CentralLifecycleError,
     build_central_deprecate_preview,
@@ -284,6 +285,10 @@ def run_mac_tool_uninstall(
         if not target.exists():
             item["action"] = "skip_missing"
             item["reason"] = "skill is not installed in this tool root"
+        elif tool_owner(target):
+            item["action"] = "blocked"
+            item["reason"] = "工具托管的 Skill 请通过所属工具移除"
+            blocked.append(item)
         elif not target.is_dir() or not (target / "SKILL.md").is_file():
             item["action"] = "blocked"
             item["reason"] = "target is not a skill directory with SKILL.md"
@@ -393,23 +398,16 @@ def publish_selected_tool_skill(source: Path, *, yes: bool = False, allow_local_
     from .unify import distribute_first_publish
 
     analysis = analyze_local_skill(source)
+    if analysis.get("managed_by"):
+        raise LocalSkillError("工具托管的 Skill 请通过所属工具更新，不能单独发布")
     if (analysis.get("plugin") or {}).get("kind") == "managed":
         raise LocalSkillError("插件托管的 Skill 请通过所属插件更新，不能单独发布")
     skill_id = analysis["skill_id"]
     local_root = local_publish_root_for_source(source, skill_id)
-    builtin_root = Path.home() / ".cursor" / "skills-cursor"
-    selected = source.parent if source.name == "SKILL.md" else source
-    builtin = (builtin_root in selected.expanduser().absolute().parents or
-               builtin_root.resolve() in Path(analysis["source_path"]).parents)
     remote, prefix = _local_publish_remote()
     with _tool_publish_lock, TemporaryDirectory(prefix="skill-sync-tool-publish-") as tmp:
         snapshot = Path(tmp)
         index = remote.get_bytes(join_remote_path(prefix, "index.json"))
-        if builtin:
-            if selected.name != skill_id or analysis["scope"] != "global":
-                raise LocalSkillError("Cursor 内置 Skill 的名称或范围不匹配，请核实来源")
-            if any(entry.get("skill_id") == skill_id for entry in json.loads(index)["skills"]):
-                raise LocalSkillError("仓库已有同名 Skill，不能用 Cursor 内置版本覆盖，请刷新列表")
         (snapshot / "index.json").write_bytes(index)
         # Only a canonical sync cycle can attest that it applied a tool upload.
         return publish_local_skill(

@@ -66,7 +66,7 @@ class UnifyTest(unittest.TestCase):
             return publish_selected_tool_skill(self.source, yes=yes, allow_local_writes=writes)
 
     def new_source(self):
-        self.source = self.root / ".cursor/skills-cursor/fresh"
+        self.source = self.root / ".cursor/skills/fresh"
         self.source.mkdir(parents=True)
         (self.source / "SKILL.md").write_text("---\nname: fresh\ndescription: fresh\n---\nnew")
         (self.source / "manifest.json").write_text(json.dumps({"targets": ["tool", "other"]}))

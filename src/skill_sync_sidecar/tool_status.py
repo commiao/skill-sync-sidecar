@@ -9,6 +9,7 @@ from .config import configured_local_root, sidecar_skills_root
 from .local_skill import publication_content_hash
 from .model import SkillRecord
 from .plugin_source import plugin_source
+from .tool_source import tool_owner
 from .release_versions import release_version
 from .scanner import scan_roots
 from .project_tools import observed_project_roots
@@ -21,7 +22,8 @@ DEFAULT_TOOL_ROOTS: tuple[ToolRoot, ...] = (
     ("sidecar", "Sidecar 本机正本", (sidecar_skills_root(),), "本机正本（daemon 同步它）"),
     ("cc-switch", "cc-switch", (Path.home() / ".cc-switch" / "skills",), "过渡期分发目标（fanout 软链）"),
     ("skillshub", "skillshub", (Path.home() / ".skillshub",), "已退役，不再写入"),
-    ("codex", "Codex", (Path.home() / ".codex" / "skills", Path.home() / ".agents" / "skills"), "Codex 可发现目录"),
+    ("codex", "Codex", (Path.home() / ".codex" / "skills", Path.home() / ".agents" / "skills",
+                         Path.home() / ".codex/skills/.system"), "Codex 可发现目录"),
     ("cursor", "Cursor", (Path.home() / ".cursor" / "skills",
                           Path.home() / ".cursor" / "skills-cursor"), "Cursor 技能目录"),
     ("claude-code", "Claude Code", (Path.home() / ".claude" / "skills",), "Claude Code 技能目录"),
@@ -182,6 +184,7 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
             {
                 "storage": storage,
                 "plugin": plugin_source(record.path),
+                "managed_by": tool_owner(record.path),
                 "skill_id": skill.get("skill_id"),
                 "name": skill.get("name"),
                 "description": skill.get("description"),
