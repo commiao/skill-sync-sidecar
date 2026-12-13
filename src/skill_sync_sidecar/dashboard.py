@@ -12824,10 +12824,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (central.state === "unpublished") return {kind:"unpublished", label:"未发布到仓库", detail:"最近一次仓库清单中没有此 Skill"};
       if (central.state !== "published") return {kind:"unknown", label:"发布状态待确认", detail:"等待仓库上报"};
       const installations = skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) === inventoryDeviceKey(currentClientId()));
-      const local = installations.filter(pair => pair.storage !== "cursor_builtin");
-      const builtinNote = local.length < installations.length ? "Cursor 内置同名 Skill，非历史副本" : "";
       const digest = central.content_hash;
       const matches = (pair) => digest && (pair.content_hash === digest || pair.publish_content_hash === digest);
+      const local = installations.filter(pair => pair.storage !== "cursor_builtin" || matches(pair));
+      const builtinNote = local.length < installations.length ? "Cursor 内置同名 Skill，非历史副本" : "";
       const different = local.filter((pair) => digest && pair.content_hash && !matches(pair));
       const matching = local.filter(matches);
       const canonical = local.find(pair => pair.tool_id === "sidecar" && pair.storage === "canonical");
@@ -13104,7 +13104,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       const state = (item.central || {}).state;
       if (state === 'deprecated') return {allowed:false,reason:'仓库已废弃此 Skill。',route:'readonly'};
       if (state === 'published') return skillTargetsTool(item, tool) ? {allowed:true,route:'central'} : {allowed:false,route:'readonly',reason:'此 Skill 未声明适用于该工具。'};
-      const source = macPublishSourcePath(item);
+      const source = macPublishSourcePath(item, false);
       return source ? {allowed:true,route:'local',source} : {allowed:false,route:'readonly',reason:'等待本机助手上报可用来源路径。'};
     }
 
@@ -13454,10 +13454,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!["unpublished", "changed"].includes(publication.kind)) return {allowed:false, reason:""};
       if (publication.release && (publication.latest || !publication.different.length)) return {allowed:false, reason:""};
       // An update must use a genuinely different local copy, not an unchanged preferred tool.
-      const source = {...item, installations:(publication.different || skillInstallationPairs(item)).filter(pair => pair.storage !== "cursor_builtin")};
-      if (!source.installations.length && skillInstallationPairs(item).some(pair => pair.storage === "cursor_builtin")) {
-        return {allowed:false, reason:"Cursor 内置 Skill"};
-      }
+      const source = {...item, installations:publication.different || skillInstallationPairs(item)};
       const sourcePath = macPublishSourcePath(source);
       const selected = source.installations.find((pair) => pair.path === sourcePath && pair.device_id === currentClientId());
       const label = publication.kind === "changed" && selected
@@ -13621,9 +13618,15 @@ DASHBOARD_HTML = r"""<!doctype html>
         .filter(Boolean));
     }
 
-    function macPublishSourcePath(item) {
+    function macPublishSourcePath(item, allowBuiltin = true) {
       const installations = Array.isArray(item.installations) ? item.installations : [];
-      const local = installations.filter((installed) => installed.storage !== "cursor_builtin" && text(installed.device_id) === currentClientId() && text(installed.path));
+      const candidates = installations.filter(pair => pair.device_id === currentClientId()
+        && (!pair.state || pair.state === "installed") && typeof pair.path === "string" && pair.path.trim());
+      const local = candidates.filter(pair => pair.storage !== "cursor_builtin");
+      // Built-ins can seed a new repository entry. Never use them for an update or a tool install.
+      if (!local.length && allowBuiltin && item.central?.state === "unpublished") {
+        return candidates.find(pair => pair.tool_id === "cursor" && pair.storage === "cursor_builtin")?.path || "";
+      }
       const order = ["cc-switch", "codex", "cursor", "claude-code", "qoder", "doubao", "workbuddy", "deepseek-harness", "skillshub"];
       for (const toolId of order) {
         const found = local.find((installed) => text(installed.tool_id) === toolId);

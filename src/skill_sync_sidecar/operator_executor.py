@@ -390,12 +390,23 @@ _tool_publish_lock = Lock()
 
 
 def publish_selected_tool_skill(source: Path, *, yes: bool = False) -> dict:
-    skill_id = analyze_local_skill(source)["skill_id"]
+    analysis = analyze_local_skill(source)
+    skill_id = analysis["skill_id"]
     local_root = local_publish_root_for_source(source, skill_id)
+    builtin_root = Path.home() / ".cursor" / "skills-cursor"
+    selected = source.parent if source.name == "SKILL.md" else source
+    builtin = (builtin_root in selected.expanduser().absolute().parents or
+               builtin_root.resolve() in Path(analysis["source_path"]).parents)
     remote, prefix = _local_publish_remote()
     with _tool_publish_lock, TemporaryDirectory(prefix="skill-sync-tool-publish-") as tmp:
         snapshot = Path(tmp)
-        (snapshot / "index.json").write_bytes(remote.get_bytes(join_remote_path(prefix, "index.json")))
+        index = remote.get_bytes(join_remote_path(prefix, "index.json"))
+        if builtin:
+            if selected.name != skill_id or analysis["scope"] != "global":
+                raise LocalSkillError("Cursor 内置 Skill 的名称或范围不匹配，请核实来源")
+            if any(entry.get("skill_id") == skill_id for entry in json.loads(index)["skills"]):
+                raise LocalSkillError("仓库已有同名 Skill，不能用 Cursor 内置版本覆盖，请刷新列表")
+        (snapshot / "index.json").write_bytes(index)
         # Only a canonical sync cycle can attest that it applied a tool upload.
         return publish_local_skill(
             local_root, snapshot, skill_id, remote, remote_prefix=prefix,
