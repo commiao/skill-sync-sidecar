@@ -7,7 +7,7 @@
   sidecar 装的，只能靠台账（状态目录里的 fanout/<tool>.json）判断。
 
 不碰的东西：正本以外来源的技能、指向其他管理者（如 ~/.agents/skills）的软链、
-内容与正本不同的同名技能（只报告），以及 project scope 的技能。
+内容与正本不同的同名技能（只报告）。全局扇出跳过 project 技能；定时器单独核对本机已绑定项目。
 """
 from __future__ import annotations
 
@@ -686,6 +686,12 @@ class FanoutScheduler:
                     "conflicts": sum(len(t.get("conflicts", [])) for t in record["tools"]),
                     "record_path": record["record_path"],
                 }
+            from .project_links import reconcile_projects
+            projects = reconcile_projects(self.canonical, state=self.state_dir, yes=self.yes)
+            if projects:
+                result["projects"] = projects
+                failed += sum("error" in report for report in projects.values())
+                result["failed"] = failed
         except Exception as exc:  # 扇出失败不能拖垮同步
             self.last_failed = True
             self.last_at = self.clock()
