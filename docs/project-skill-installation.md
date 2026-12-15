@@ -40,7 +40,7 @@ python3 -m skill_sync_sidecar project-links --project-id example \
 ```
 
 Use `--yes` in place of `--dry-run` to apply a reviewed plan. Repeat each
-selector as needed. Enrollment requires every selected package to declare
+selector as needed. Fixed-list enrollment requires every selected package to declare
 project scope, the same project ID and all selected tools. Existing path
 declarations must agree. Tool fanout must be enabled in link mode and the
 tool must be installed. Existing files, unowned links, tracked paths and
@@ -59,7 +59,41 @@ a conflict. Resolve it before retrying. Project results are reported separately
 in the cycle's `fanout.projects` field. Tool inventory reports disk discovery,
 which does not guarantee that a running editor refreshed its session.
 
-To unbind or change the selection, preview
+### Discover new packages for an authorized project
+
+To authorize a checkout once, preview the following command and then replace
+`--dry-run` with `--yes` from the installed release:
+
+```sh
+python3 -m skill_sync_sidecar project-links --project-id example \
+  --project-root "$HOME/work/example" --tool codex --tool cursor --discover --dry-run
+```
+
+The project may have zero published packages. For an existing fixed binding,
+use `project-links --project-id example --discover --dry-run` and then
+`--yes` to keep its checkout and tool permissions. No unbind is needed.
+Do not combine discovery with `--skill-id`. Fixed bindings remain fixed until
+explicitly converted. A new project or a different checkout requires local
+authorization. A manifest alone cannot grant access to a directory or tool.
+
+Discovery follows the published project entries in the synchronized index.
+The daemon uses its downloaded snapshot and the standalone CLI uses the
+configured local snapshot mirror. Check that the mirror is current before
+applying a manual change. Each local package must match the published digest,
+skill ID, project ID and any declared checkout path. Links are limited to the
+intersection of the authorized tools and both target lists. Unpublished,
+disabled, deprecated, deleted, mismatched or redirected packages lose their
+managed links without deleting the package itself. An unreadable or incomplete
+index stops discovery. A tracked or foreign entry blocks the affected project
+without adopting it. Inspect `fanout.projects` in the daemon cycle for errors.
+
+The daemon checks for index changes even when the local files are unchanged.
+To stop discovery and retain the last selected skill IDs as a fixed binding,
+preview `project-links --project-id example --freeze --dry-run`, then apply
+with `--yes`. Freeze before downgrading to a fixed-list release. To revoke the
+project entirely use `--remove`. Both operations work without the index.
+
+To unbind or change checkout or tool permissions, preview
 `project-links --project-id example --remove --dry-run`, then use `--yes`.
 This removes only the recorded links, matching exclusions and local binding.
 It leaves canonical packages intact. Unbind **before** rolling back to a

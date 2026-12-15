@@ -64,6 +64,144 @@ class ProjectLinksTest(unittest.TestCase):
         f = self.canonical / self.ids[0] / "manifest.json"
         f.write_text(json.dumps({**json.loads(f.read_text()), **updates}))
 
+    def snapshot(self, names=None):
+        from skill_sync_sidecar.scanner import scan_skill
+        rows = []
+        for name in self.ids if names is None else names:
+            path = self.canonical / name
+            row = json.loads((path / "manifest.json").read_bytes())
+            row["content_hash"] = scan_skill("canonical", path, path / "SKILL.md").content_hash
+            rows.append(row)
+        return self.publish(rows)
+
+    def publish(self, rows):
+        (self.base / "index.json").write_text(json.dumps({
+            "snapshot_id": "test", "total": len(rows), "skills": rows,
+        }))
+        return rows
+
+    def discover(self, yes=True):
+        return project_links("demo", root=self.repo, state=self.state, tools=self.tools,
+                             discover=True, yes=yes, snapshot=self.base)
+
+    def test_empty_authorization_discovers_future_skills_and_repairs_on_schedule(self):
+        self.exclude.unlink()
+        self.snapshot([])
+        self.assertEqual(self.discover(False)["actions"], {})
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.discover()["summary"], {})
+        self.assertFalse(self.exclude.exists())
+
+        def runner(*args, **kwargs):
+            return {"tools": [], "record_path": "test", "run_id": "test"}
+        scheduler = FanoutScheduler(self.canonical, state_dir=self.state, yes=True,
+                                    runner=runner, snapshot=self.base)
+        self.assertEqual(scheduler.maybe_run()["projects"]["demo"], {})
+        rows = self.snapshot(self.ids[:1])
+        self.assertEqual(scheduler.maybe_run()["projects"]["demo"], {"link": 3})
+        self.assertTrue(self.entry.is_symlink())
+        self.assertEqual(scheduler.maybe_run()["status"], "skipped")
+        rows[0]["lifecycle"] = {"state": "deprecated"}
+        self.publish(rows)
+        self.assertEqual(scheduler.maybe_run()["projects"]["demo"], {"retire": 3})
+        self.assertTrue((self.canonical / self.ids[0]).exists())
+        self.assertFalse(self.exclude.exists())
+        self.snapshot()
+        self.assertEqual(scheduler.maybe_run()["projects"]["demo"], {"link": 6})
+        self.entry.unlink()
+        self.assertEqual(self.discover()["summary"], {"link": 1, "ok": 5})
+        self.snapshot(self.ids[1:])
+        self.assertEqual(scheduler.maybe_run()["projects"]["demo"], {"retire": 3, "ok": 3})
+        self.assertFalse(os.path.lexists(self.entry))
+        self.assertEqual(self.git("status", "--porcelain"), b"")
+        (self.base / "index.json").unlink()
+        self.assertEqual(self.reconcile(remove=True)["summary"], {"retire": 3})
+        self.assertFalse(self.exclude.exists())
+
+    def test_upgrade_requires_opt_in_and_can_freeze_without_unlinking(self):
+        self.args["skills"] = self.ids[:1]
+        self.enroll()
+        initial = self.entry.lstat().st_ino
+        self.snapshot()
+        self.assertEqual(self.reconcile()["summary"], {"ok": 3})
+        plan = project_links("demo", state=self.state, snapshot=self.base, discover=True)
+        self.assertEqual(plan["summary"], {"ok": 3, "link": 3})
+        self.assertEqual(self.reconcile()["summary"], {"ok": 3})
+        self.assertEqual(self.discover()["summary"], plan["summary"])
+        self.assertEqual(self.discover()["summary"], {"ok": 6})
+        with self.assertRaises(ConfigError):
+            project_links("demo", state=self.state, root=self.repo, tools=self.tools[:1], discover=True)
+        with self.assertRaises(ConfigError):
+            project_links("demo", state=self.state, discover=True, skills=self.ids)
+        with self.assertRaises(ConfigError):
+            project_links("another", state=self.state, discover=True, snapshot=self.base, yes=True)
+        result = project_links("demo", state=self.state, freeze=True, yes=True)
+        self.assertNotIn("discover", result["binding"])
+        self.assertEqual(self.entry.lstat().st_ino, initial)
+        self.snapshot([])
+        self.assertEqual(self.reconcile()["summary"], {"ok": 6})
+
+    def test_discovery_requires_matching_identity_path_digest_and_authorized_target(self):
+        self.change(targets=["codex", "claude-code"])
+        rows = self.snapshot()
+        rows[1]["project"]["id"] = "other"
+        self.publish(rows)
+        rows[0]["project_path"] = str(self.base)
+        self.publish(rows)
+        self.assertEqual(self.discover()["summary"], {})
+        del rows[0]["project_path"]
+        self.publish(rows)
+        self.assertEqual(self.discover()["summary"], {"link": 1})
+        self.assertEqual(dict(bound_roots(self.canonical, state=self.state)), {"codex": self.entry.parent})
+        self.assertTrue(all(not list(t.root.iterdir()) for t in self.configured))
+        self.assertFalse((self.repo / ".claude").exists())
+        rows[0]["targets"] = ["cursor"]
+        self.publish(rows)
+        self.assertEqual(self.discover()["summary"], {"retire": 1})
+        self.assertFalse(os.path.lexists(self.entry))
+        for update in ({"project": {"id": "demo", "path": str(self.base)}},
+                       {"project": {"id": "other"}}, {"scope": "global"},
+                       {"enabled": False}, {"disabled": True}):
+            self.change(project={"id": "demo"}, scope="project", enabled=True, disabled=False)
+            self.change(**update)
+            self.snapshot(self.ids[:1])
+            self.assertEqual(self.discover()["summary"], {})
+        self.change(enabled=True, disabled=False)
+        rows = self.snapshot(self.ids[:1])
+        rows[0]["content_hash"] = "mismatch"
+        self.publish(rows)
+        self.assertEqual(self.discover()["summary"], {})
+        self.snapshot(self.ids[:1])
+        self.assertEqual(self.discover()["summary"], {"link": 1})
+        (self.canonical / self.ids[0]).rename(self.base / "removed")
+        self.assertEqual(self.discover()["summary"], {"retire": 1})
+
+    def test_bad_index_and_new_conflicts_preserve_prior_ledger_and_exclusions(self):
+        self.snapshot(self.ids[:1])
+        self.discover()
+        ledger = self.state / "fanout/projects/demo.json"
+        before = (ledger.read_bytes(), self.exclude.read_bytes())
+        (self.base / "index.json").write_text('{"skills":[]}')
+        with self.assertRaises(ConfigError):
+            self.discover()
+        rows = self.snapshot()
+        self.publish(rows + rows)
+        with self.assertRaises(ConfigError):
+            self.discover()
+        self.snapshot()
+        conflict = self.entry.parent / self.ids[1]
+        conflict.mkdir()
+        with self.assertRaisesRegex(ConfigError, "unmanaged"):
+            self.discover()
+        self.assertTrue(conflict.is_dir())
+        self.assertTrue(self.entry.is_symlink())
+        self.assertEqual((ledger.read_bytes(), self.exclude.read_bytes()), before)
+        conflict.rmdir()
+        with patch.object(Path, "symlink_to", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.discover()
+        self.assertEqual((ledger.read_bytes(), self.exclude.read_bytes()), before)
+        self.assertEqual(self.discover()["summary"], {"link": 3, "ok": 3})
+
     def test_only_explicit_links_visible_in_inventory_and_ignored_by_git(self):
         before = self.exclude.read_bytes()
         self.assertEqual(self.enroll(False)["summary"], {"link": 6})
