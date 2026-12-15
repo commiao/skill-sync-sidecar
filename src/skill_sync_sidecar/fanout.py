@@ -631,6 +631,7 @@ class FanoutScheduler:
         interval_seconds: float = 3600.0,
         protect: bool = True,
         state_dir: Optional[Path] = None,
+        snapshot: Optional[Path] = None,
         runner=None,
         planner=None,
         clock=time.monotonic,
@@ -640,6 +641,7 @@ class FanoutScheduler:
         self.interval_seconds = interval_seconds
         self.protect = protect
         self.state_dir = state_dir
+        self.snapshot = snapshot
         self.runner = runner or run_fanout
         self.planner = planner or build_fanout_plan
         self.clock = clock
@@ -661,6 +663,11 @@ class FanoutScheduler:
     def maybe_run(self) -> Dict[str, object]:
         try:
             fingerprint = canonical_fingerprint(self.canonical)
+            # A central withdrawal need not change the local package.
+            if self.snapshot is not None:
+                index = self.snapshot / "index.json"
+                if index.is_file():
+                    fingerprint += hashlib.sha256(index.read_bytes()).hexdigest()
             reason = self._due(fingerprint)
             if reason is None:
                 return {"status": "skipped", "reason": "canonical unchanged"}
@@ -687,7 +694,8 @@ class FanoutScheduler:
                     "record_path": record["record_path"],
                 }
             from .project_links import reconcile_projects
-            projects = reconcile_projects(self.canonical, state=self.state_dir, yes=self.yes)
+            projects = reconcile_projects(self.canonical, state=self.state_dir, yes=self.yes,
+                                          snapshot=self.snapshot)
             if projects:
                 result["projects"] = projects
                 failed += sum("error" in report for report in projects.values())

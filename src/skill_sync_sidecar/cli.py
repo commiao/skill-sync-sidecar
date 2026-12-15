@@ -319,7 +319,12 @@ def build_parser() -> argparse.ArgumentParser:
     links.add_argument("--project-root", type=Path, help="Primary Git checkout. Only needed for enrollment.")
     links.add_argument("--skill-id", action="append", default=[])
     links.add_argument("--tool", action="append", default=[])
-    links.add_argument("--remove", action="store_true", help="Unbind and remove only recorded links and exclusions.")
+    selection = links.add_mutually_exclusive_group()
+    selection.add_argument("--discover", action="store_true",
+                           help="Follow published project packages within the authorized tools.")
+    selection.add_argument("--freeze", action="store_true",
+                           help="Return an existing discovery binding to its last fixed skill list.")
+    selection.add_argument("--remove", action="store_true", help="Unbind and remove only recorded links and exclusions.")
     link_mode = links.add_mutually_exclusive_group(required=True)
     link_mode.add_argument("--dry-run", action="store_true")
     link_mode.add_argument("--yes", action="store_true")
@@ -2021,6 +2026,7 @@ def cmd_sync_daemon(args: argparse.Namespace) -> int:
                 local_root,
                 yes=args.yes,
                 interval_seconds=args.fanout_interval_seconds,
+                snapshot=Path(args.cache_dir).expanduser(),
                 protect=fanout_protect_canonical(),
             )
         result = run_sync_daemon(
@@ -2081,7 +2087,8 @@ def cmd_project_links(args: argparse.Namespace) -> int:
         return 2
     try:
         result = project_links(args.project_id, root=args.project_root, skills=args.skill_id,
-                               tools=args.tool, remove=args.remove, yes=args.yes)
+                               tools=args.tool, remove=args.remove, yes=args.yes,
+                               discover=args.discover, freeze=args.freeze)
     except (ConfigError, FanoutError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"project-links failed: {exc}", file=sys.stderr)
         return 2
