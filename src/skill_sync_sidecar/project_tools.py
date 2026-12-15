@@ -67,4 +67,8 @@ def observed_project_roots(canonical: Path) -> dict[str, tuple[Path, ...]]:
             path = project_tool_root(manifest, tool)
             if path is not None and path.is_dir() and path not in found[tool]:
                 found[tool].append(path)
+    from .project_links import bound_roots
+    for tool, folder in bound_roots(canonical):
+        if folder not in found[tool]:
+            found[tool].append(folder)
     return {tool: tuple(paths) for tool, paths in found.items() if paths}

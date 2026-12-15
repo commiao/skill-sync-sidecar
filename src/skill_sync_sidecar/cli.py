@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -312,6 +313,17 @@ def build_parser() -> argparse.ArgumentParser:
     local_root_migrate_mode.add_argument("--dry-run", action="store_true", help="Only check and report.")
     local_root_migrate_mode.add_argument("--yes", action="store_true", help="Copy, verify, then update the config's local_root.")
     local_root_migrate.set_defaults(func=cmd_local_root_migrate)
+
+    links = subcommands.add_parser("project-links", help="Manage explicitly bound project-private Skill links.")
+    links.add_argument("--project-id", required=True)
+    links.add_argument("--project-root", type=Path, help="Primary Git checkout. Only needed for enrollment.")
+    links.add_argument("--skill-id", action="append", default=[])
+    links.add_argument("--tool", action="append", default=[])
+    links.add_argument("--remove", action="store_true", help="Unbind and remove only recorded links and exclusions.")
+    link_mode = links.add_mutually_exclusive_group(required=True)
+    link_mode.add_argument("--dry-run", action="store_true")
+    link_mode.add_argument("--yes", action="store_true")
+    links.set_defaults(func=cmd_project_links)
 
     fanout = subcommands.add_parser(
         "fanout",
@@ -2059,6 +2071,22 @@ def _webdav_settings_from_args(args: argparse.Namespace):
 
 def _uses_configured_webdav(args: argparse.Namespace) -> bool:
     return bool(getattr(args, "webdav_config", False) or getattr(args, "cc_switch_webdav", False))
+
+
+def cmd_project_links(args: argparse.Namespace) -> int:
+    from .project_links import project_links
+
+    if args.yes and _code_release(CODE_ROOT) is None:
+        print("project-links requires an installed release for writes", file=sys.stderr)
+        return 2
+    try:
+        result = project_links(args.project_id, root=args.project_root, skills=args.skill_id,
+                               tools=args.tool, remove=args.remove, yes=args.yes)
+    except (ConfigError, FanoutError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f"project-links failed: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
 
 
 def cmd_fanout(args: argparse.Namespace) -> int:

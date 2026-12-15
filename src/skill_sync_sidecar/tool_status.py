@@ -176,6 +176,9 @@ def _tool_skill_items(records: Iterable[SkillRecord], *, observed_root: Optional
             storage = "canonical"
         elif observed_root == Path.home() / ".cursor" / "skills-cursor":
             storage = "cursor_builtin"
+        elif (record.scope == "project" and observed.is_symlink()
+              and observed.resolve() == canonical / record.skill_id):
+            storage = "canonical_link"
         elif observed_root in managed and record.scope == "global":
             if observed != observed.resolve():
                 storage = "canonical_link" if canonical in observed.resolve().parents else "external_link"
