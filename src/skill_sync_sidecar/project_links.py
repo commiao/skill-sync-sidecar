@@ -90,7 +90,7 @@ def _active(record):
 
 def _published(snapshot, project_id, root):
     """Index selects candidates, never a destination. Reject incomplete snapshots."""
-    index = load_index(snapshot or configured_remote_snapshot())
+    index = snapshot if isinstance(snapshot, dict) else load_index(snapshot or configured_remote_snapshot())
     _require(isinstance(index, dict) and index.get("snapshot_id") and isinstance(index.get("skills"), list)
              and index.get("total") == len(index["skills"]), "invalid project discovery index")
     seen = set()

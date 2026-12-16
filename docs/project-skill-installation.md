@@ -77,9 +77,11 @@ explicitly converted. A new project or a different checkout requires local
 authorization. A manifest alone cannot grant access to a directory or tool.
 
 Discovery follows the published project entries in the synchronized index.
-The daemon uses its downloaded snapshot and the standalone CLI uses the
-configured local snapshot mirror. Check that the mirror is current before
-applying a manual change. Each local package must match the published digest,
+After a successful push, the daemon uses the index it just published for
+that cycle. Other cycles use the downloaded snapshot. Leave discovery on
+during updates and rollbacks. The standalone CLI uses the configured local
+snapshot mirror. Check that the mirror is current before applying a manual
+change. Each local package must match the published digest,
 skill ID, project ID and any declared checkout path. Links are limited to the
 intersection of the authorized tools and both target lists. Unpublished,
 disabled, deprecated, deleted, mismatched or redirected packages lose their

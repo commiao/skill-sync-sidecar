@@ -10,6 +10,10 @@ from .model import ScanSummary, SkillRecord
 from .scanner import normalize_skill_id
 
 
+def encode_index(index: dict) -> bytes:
+    return (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def write_snapshot(summary: ScanSummary, output_dir: Path, label: str | None = None) -> Dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
     skills_dir = output_dir / "skills"
@@ -54,10 +58,7 @@ def write_snapshot(summary: ScanSummary, output_dir: Path, label: str | None = N
         "total": len(entries),
         "skills": entries,
     }
-    (output_dir / "index.json").write_text(
-        json.dumps(index, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    (output_dir / "index.json").write_bytes(encode_index(index))
     return index
 
 

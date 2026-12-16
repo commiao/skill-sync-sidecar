@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from .fanout import FanoutScheduler
 from .openclaw_recovery import configure_recovery
 from .remote import Remote
 from .sync_cycle import run_sync_cycle
@@ -31,7 +32,7 @@ def run_sync_daemon(
     state_file: Optional[Path] = None,
     base_record_file: Optional[Path] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
-    fanout: Optional[Callable[[], Dict[str, object]]] = None,
+    fanout: Optional[FanoutScheduler | Callable[[], Dict[str, object]]] = None,
 ) -> Dict[str, object]:
     cycles: List[Dict[str, object]] = []
     count = 0
@@ -82,7 +83,16 @@ def run_sync_daemon(
             cycle["network_recovery"] = recovery.event
         # 同步出错时正本状态不确定，不扇出；OpenClaw blocked 周期可能已安全拉取部分条目
         if fanout is not None and cycle["status"] in {"complete", "blocked", "dry_run"}:
-            cycle["fanout"] = fanout()
+            if isinstance(fanout, FanoutScheduler):
+                # The download cache predates this cycle's push. Keep it intact:
+                # its archives still belong to the downloaded index.
+                upload = (result.get("apply_result") or {}).get("upload_result")
+                if cycle["status"] == "complete" and upload:
+                    cycle["fanout"] = fanout.maybe_run(published_index=upload["snapshot_index"])
+                else:
+                    cycle["fanout"] = fanout.maybe_run()
+            else:
+                cycle["fanout"] = fanout()
         count += 1
         cycles.append(cycle)
         _write_state_file(

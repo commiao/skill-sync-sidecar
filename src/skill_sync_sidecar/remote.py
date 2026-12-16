@@ -15,6 +15,8 @@ from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+from .snapshot import encode_index
+
 
 class RemoteError(RuntimeError):
     pass
@@ -275,7 +277,7 @@ def download_snapshot(remote: Remote, cache_dir: Path, remote_prefix: str = "") 
     index_path = join_remote_path(remote_prefix, "index.json")
     index = json.loads(remote.get_bytes(index_path).decode("utf-8"))
     cache_dir.mkdir(parents=True, exist_ok=True)
-    (cache_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (cache_dir / "index.json").write_bytes(encode_index(index))
     for skill in index.get("skills", []):
         archive = skill.get("archive")
         if not archive:
