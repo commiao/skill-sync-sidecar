@@ -84,6 +84,92 @@ class ProjectLinksTest(unittest.TestCase):
         return project_links("demo", root=self.repo, state=self.state, tools=self.tools,
                              discover=True, yes=yes, snapshot=self.base)
 
+    def daemon_args(self):
+        from skill_sync_sidecar.scanner import scan_roots
+        from skill_sync_sidecar.snapshot import write_snapshot
+
+        remote = self.base / "remote"
+        index = write_snapshot(scan_roots([f"cc-switch={self.canonical}"]), remote, "initial")
+        base = self.base / "base.json"
+        base.write_text(json.dumps({"record_type": "skill-sync-apply", "applied": index["skills"]}))
+        enrolled = project_links("demo", root=self.repo, tools=self.tools, state=self.state,
+                                 discover=True, yes=True, snapshot=remote)
+        self.assertEqual(enrolled["summary"], {"link": 6})
+        return cli.build_parser().parse_args([
+            "sync-daemon", "--local-root", str(self.canonical), "--remote", remote.as_uri(),
+            "--cache-dir", str(self.base / "cache"), "--work-dir", str(self.base / "work"),
+            "--last-applied-record", str(base), "--base-record-file", str(base),
+            "--max-cycles", "1", "--interval-seconds", "0", "--fanout", "--yes", "--json",
+        ])
+
+    def daemon_cycles(self, args):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        output = StringIO()
+        runner = {"tools": [], "run_id": "test", "record_path": "test"}
+        with patch("skill_sync_sidecar.project_links.sidecar_state_dir", return_value=self.state), \
+                patch("skill_sync_sidecar.fanout.sidecar_state_dir", return_value=self.state), \
+                patch("skill_sync_sidecar.fanout.run_fanout", return_value=runner), \
+                redirect_stdout(output):
+            self.assertEqual(cli.cmd_sync_daemon(args), 0)
+        return json.loads(output.getvalue())["cycles"]
+
+    def test_discovery_keeps_links_during_push_and_rollback(self):
+        args = self.daemon_args()
+        skill = self.canonical / self.ids[0] / "SKILL.md"
+        original = skill.read_bytes()
+        ledger = self.state / "fanout/projects/demo.json"
+        before = ledger.read_bytes(), self.exclude.read_bytes()
+        for content in (original + b"Update\n", original):
+            previous = (self.base / "remote/index.json").read_bytes()
+            skill.write_bytes(content)
+            cycle, = self.daemon_cycles(args)
+            self.assertEqual(cycle["status"], "complete", cycle)
+            self.assertGreater(cycle["uploaded"], 0)
+            self.assertEqual((self.base / "cache/index.json").read_bytes(), previous)
+            self.assertNotEqual((self.base / "remote/index.json").read_bytes(), previous)
+            self.assertEqual(cycle["fanout"]["projects"]["demo"], {"ok": 6})
+            self.assertEqual((ledger.read_bytes(), self.exclude.read_bytes()), before)
+            for rel in json.loads(ledger.read_bytes())["links"]:
+                link = self.repo / rel
+                self.assertEqual(link.resolve(strict=True), self.canonical / link.name)
+        # A later remote withdrawal still owns the decision when nothing is pushed.
+        remote_index = self.base / "remote/index.json"
+        index = json.loads(remote_index.read_bytes())
+        index["skills"][0]["disabled"] = True
+        remote_index.write_text(json.dumps(index))
+        cycle, = self.daemon_cycles(args)
+        self.assertEqual(cycle["uploaded"], 0)
+        self.assertEqual(cycle["fanout"]["projects"]["demo"], {"ok": 3, "retire": 3})
+
+    def test_new_project_skill_is_discovered_on_push_without_an_extra_fanout(self):
+        args = self.daemon_args()
+        args.allow_new = True
+        args.max_cycles = 2
+        new = self.canonical / "new-skill"
+        new.mkdir()
+        (new / "SKILL.md").write_text("---\nname: new-skill\ndescription: test\n---\nNew skill\n")
+        (new / "manifest.json").write_text(json.dumps({
+            "skill_id": new.name, "scope": "project", "project": {"id": "demo"}, "targets": ["codex"],
+        }))
+        published, following = self.daemon_cycles(args)
+        self.assertGreater(published["uploaded"], 0)
+        self.assertEqual(published["fanout"]["projects"]["demo"], {"ok": 6, "link": 1})
+        self.assertEqual((self.entry.parent / new.name).resolve(strict=True), new)
+        self.assertEqual(following["uploaded"], 0)
+        self.assertEqual(following["fanout"]["status"], "skipped")
+
+    def test_failed_upload_does_not_reconcile_against_stale_cache(self):
+        args = self.daemon_args()
+        skill = self.canonical / self.ids[0] / "SKILL.md"
+        skill.write_bytes(skill.read_bytes() + b"New body\n")
+        with patch("skill_sync_sidecar.sync_apply.upload_snapshot", side_effect=OSError("offline")):
+            cycle, = self.daemon_cycles(args)
+        self.assertEqual(cycle["status"], "error", cycle)
+        self.assertNotIn("fanout", cycle)
+        self.assertTrue(self.entry.is_symlink())
+
     def test_empty_authorization_discovers_future_skills_and_repairs_on_schedule(self):
         self.exclude.unlink()
         self.snapshot([])

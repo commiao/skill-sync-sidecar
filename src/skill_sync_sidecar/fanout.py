@@ -26,6 +26,7 @@ from .config import ConfigError, LEGACY_LOCAL_ROOT, _read_config, default_config
 from .model import SkillRecord
 from .protect import copy_tree_writable, move_path, protect_skill_dirs, remove_path
 from .scanner import scan_roots
+from .snapshot import encode_index
 
 HOME = Path.home()
 
@@ -660,11 +661,16 @@ class FanoutScheduler:
             return "periodic check"
         return None
 
-    def maybe_run(self) -> Dict[str, object]:
+    def maybe_run(self, *, published_index: Optional[dict] = None) -> Dict[str, object]:
         try:
             fingerprint = canonical_fingerprint(self.canonical)
             # A central withdrawal need not change the local package.
-            if self.snapshot is not None:
+            # Fingerprint and reconcile the same publication, for this pass only.
+            snapshot = self.snapshot
+            if published_index is not None:
+                snapshot = published_index
+                fingerprint += hashlib.sha256(encode_index(published_index)).hexdigest()
+            elif self.snapshot is not None:
                 index = self.snapshot / "index.json"
                 if index.is_file():
                     fingerprint += hashlib.sha256(index.read_bytes()).hexdigest()
@@ -695,7 +701,7 @@ class FanoutScheduler:
                 }
             from .project_links import reconcile_projects
             projects = reconcile_projects(self.canonical, state=self.state_dir, yes=self.yes,
-                                          snapshot=self.snapshot)
+                                          snapshot=snapshot)
             if projects:
                 result["projects"] = projects
                 failed += sum("error" in report for report in projects.values())

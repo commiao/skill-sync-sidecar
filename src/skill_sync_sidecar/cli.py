@@ -2047,7 +2047,7 @@ def cmd_sync_daemon(args: argparse.Namespace) -> int:
             stop_on_blocked=not args.continue_on_blocked,
             state_file=Path(args.state_file).expanduser() if args.state_file else None,
             base_record_file=Path(args.base_record_file).expanduser() if args.base_record_file else None,
-            fanout=scheduler.maybe_run if scheduler else None,
+            fanout=scheduler,
         )
     except (ValueError, ConfigError, RemoteError, SyncStateError, StageError, ApplyError, SyncApplyError, ConflictPackageError, TombstoneError) as exc:
         print(f"sync-daemon failed: {exc}", file=sys.stderr)
