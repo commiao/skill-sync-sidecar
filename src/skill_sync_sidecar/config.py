@@ -288,6 +288,17 @@ def sidecar_state_dir() -> Path:
     return base / "skill-sync-sidecar"
 
 
+def sidecar_local_only_root(state_dir: Optional[Path] = None) -> Path:
+    """本机第二正本目录（暂不上云，仅参与本机扇出与盘点）。"""
+    return (state_dir or sidecar_state_dir()) / "local-only"
+
+
+def configured_local_only_root(config_path: Optional[Path] = None, state_dir: Optional[Path] = None) -> Path:
+    if state_dir is not None:
+        return sidecar_local_only_root(state_dir)
+    return _config_path_value("local_only_root", config_path) or sidecar_local_only_root()
+
+
 def _config_path_value(key: str, config_path: Optional[Path]) -> Optional[Path]:
     value = _read_config(config_path or default_config_path()).get(key)
     if value is None:

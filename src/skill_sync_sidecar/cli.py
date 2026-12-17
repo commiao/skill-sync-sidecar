@@ -17,6 +17,7 @@ from .blocked_report import build_blocked_report
 from .config import (
     ConfigError,
     configured_base_record,
+    configured_local_only_root,
     configured_local_root,
     configured_remote_snapshot,
     init_config_from_cc_switch,
@@ -25,8 +26,10 @@ from .config import (
     sidecar_skills_root,
     sidecar_state_dir,
 )
+from .local_only import build_local_only_fanout_plan, run_local_only_fanout
 from .local_root import LocalRootMigrationError, migrate_local_root
 from .fanout import FanoutError, FanoutScheduler, build_fanout_plan, fanout_protect_canonical, rollback_fanout, run_fanout
+from .project_visibility import build_projects_visibility, inspect_project_skills
 from .conflicts import ConflictPackageError, build_conflict_packages
 from .dashboard import DashboardConfig, GatewayConfig, serve_dashboard, serve_gateway
 from .daemon import run_sync_daemon
@@ -316,19 +319,51 @@ def build_parser() -> argparse.ArgumentParser:
 
     links = subcommands.add_parser("project-links", help="Manage explicitly bound project-private Skill links.")
     links.add_argument("--project-id", required=True)
-    links.add_argument("--project-root", type=Path, help="Primary Git checkout. Only needed for enrollment.")
+    links.add_argument("--project-root", type=Path, help="Project directory path. Only needed for enrollment.")
     links.add_argument("--skill-id", action="append", default=[])
     links.add_argument("--tool", action="append", default=[])
+    links.add_argument("--extra-dir", action="append", default=[],
+                       help="Additional project-relative skill directory to observe (e.g. skills). Repeatable.")
+    links.add_argument("--allow-non-git", action="store_true",
+                       help="Allow managed project links in a non-Git directory (skips Git exclude/tracking checks).")
     selection = links.add_mutually_exclusive_group()
     selection.add_argument("--discover", action="store_true",
                            help="Follow published project packages within the authorized tools.")
     selection.add_argument("--freeze", action="store_true",
                            help="Return an existing discovery binding to its last fixed skill list.")
+    selection.add_argument("--observe", action="store_true",
+                           help="Register project as read-only observed (no symlinks or Git files modified).")
     selection.add_argument("--remove", action="store_true", help="Unbind and remove only recorded links and exclusions.")
     link_mode = links.add_mutually_exclusive_group(required=True)
     link_mode.add_argument("--dry-run", action="store_true")
     link_mode.add_argument("--yes", action="store_true")
     links.set_defaults(func=cmd_project_links)
+
+    project_skills = subcommands.add_parser(
+        "project-skills",
+        help="Show effective skills available in a project (project-private + inherited global) across AI tools.",
+    )
+    project_skills.add_argument("--project-id", default=None, help="Registered project id to inspect.")
+    project_skills.add_argument("--project-root", type=Path, default=None, help="Inspect any directory path directly without enrolling.")
+    project_skills.add_argument("--extra-dir", action="append", default=[], help="Extra project-relative skill directory to scan (e.g. skills). Repeatable.")
+    project_skills.add_argument("--all", action="store_true", help="List all registered projects and local-only inventory.")
+    project_skills.add_argument("--include-global", action="store_true", help="In text output, also list every inherited global skill.")
+    project_skills.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    project_skills.set_defaults(func=cmd_project_skills)
+
+    lo_fanout = subcommands.add_parser(
+        "local-only-fanout",
+        help="Fan out device-local (local-only/) skills into targeted local tools without uploading to WebDAV.",
+    )
+    lo_fanout.add_argument("--tool", action="append", default=[], help="Limit to a tool id. Repeatable.")
+    lo_fanout.add_argument("--local-only-root", default=None, help="Local-only canonical root. Defaults to sidecar state dir / local-only.")
+    lo_fanout.add_argument("--local-root", default=None, help="Cloud canonical root for name-conflict checks.")
+    lo_fanout.add_argument("--all-items", action="store_true", help="List every item, including ok and foreign links.")
+    lo_fanout.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    lo_fanout_mode = lo_fanout.add_mutually_exclusive_group(required=True)
+    lo_fanout_mode.add_argument("--dry-run", action="store_true", help="Only print the plan.")
+    lo_fanout_mode.add_argument("--yes", action="store_true", help="Execute local-only symlink fanout.")
+    lo_fanout.set_defaults(func=cmd_local_only_fanout)
 
     fanout = subcommands.add_parser(
         "fanout",
@@ -2086,13 +2121,171 @@ def cmd_project_links(args: argparse.Namespace) -> int:
         print("project-links requires an installed release for writes", file=sys.stderr)
         return 2
     try:
-        result = project_links(args.project_id, root=args.project_root, skills=args.skill_id,
-                               tools=args.tool, remove=args.remove, yes=args.yes,
-                               discover=args.discover, freeze=args.freeze)
+        result = project_links(
+            args.project_id,
+            root=args.project_root,
+            skills=args.skill_id,
+            tools=args.tool,
+            remove=args.remove,
+            yes=args.yes,
+            discover=args.discover,
+            freeze=args.freeze,
+            observe=args.observe,
+            extra_dirs=args.extra_dir,
+            allow_non_git=args.allow_non_git,
+        )
     except (ConfigError, FanoutError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"project-links failed: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _format_tool_matrix(tool_status: dict, tools: Sequence[str]) -> str:
+    symbols = {"mounted": "✓", "broken": "!", "missing": "-"}
+    return " ".join(f"{t}:{symbols.get(tool_status.get(t, 'missing'), '-')}" for t in tools)
+
+
+def cmd_project_skills(args: argparse.Namespace) -> int:
+    try:
+        if args.all or (args.project_id is None and args.project_root is None):
+            overview = build_projects_visibility()
+            if args.json:
+                print(json.dumps(overview, indent=2, ensure_ascii=False))
+                return 0
+            print(
+                f"Registered projects: {overview['project_count']} "
+                f"(managed={overview['managed_count']}, observe={overview['observed_count']})"
+            )
+            for proj in overview["projects"]:
+                summary = proj.get("summary") or {}
+                tag = proj.get("mode", "managed")
+                if proj.get("discover"):
+                    tag += "/discover"
+                warn = f"  [partial: {len(summary.get('partial_mount_project_skills', []))}]" if summary.get("partial_mount_project_skills") else ""
+                print(
+                    f"  - {proj['project_id']:<20} [{tag}] {proj['root']}  "
+                    f"project={summary.get('project_skill_count', 0)} global={summary.get('global_skill_count', 0)} "
+                    f"total={summary.get('effective_total', 0)}{warn}"
+                )
+            lo_skills = overview.get("local_only_skills") or []
+            print(f"\nLocal-only canonical ({overview['local_only_root']}): {len(lo_skills)} skills")
+            for item in lo_skills:
+                targets = ",".join(item.get("targets") or []) or "(none)"
+                conflict = " [CONFLICT with canonical]" if item.get("canonical_conflict") else ""
+                print(f"  - {item['skill_id']:<28} scope={item['scope']:<8} targets={targets}{conflict}")
+            return 0
+
+        report = inspect_project_skills(
+            args.project_id,
+            project_root=args.project_root,
+            extra_dirs=args.extra_dir,
+        )
+    except (ConfigError, OSError, ValueError) as exc:
+        print(f"project-skills failed: {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+
+    tools = report["tools"]
+    summary = report["summary"]
+    mode_tag = report["mode"] + ("/discover" if report.get("discover") else "")
+    git_tag = "git" if report["is_git"] else "non-git"
+    print(f"Project: {report['project_id']} ({mode_tag}, {git_tag})")
+    print(f"Path:    {report['root']}" + ("" if report["exists"] else "  [NOT FOUND]"))
+    counts = "  ".join(
+        f"{t}={summary['per_tool_counts'][t]['total']}({summary['per_tool_counts'][t]['project']}+{summary['per_tool_counts'][t]['global']})"
+        for t in tools
+    )
+    print(f"Totals:  effective={summary['effective_total']} (project={summary['project_skill_count']}, global={summary['global_skill_count']}, local-only={summary['local_only_count']})")
+    print(f"By tool: {counts}")
+
+    print(f"\n## Project skills ({len(report['project_skills'])})")
+    if not report["project_skills"]:
+        print("  (none)")
+    for item in report["project_skills"]:
+        matrix = _format_tool_matrix(item["tool_status"], tools)
+        extra_note = " [extra-dir only]" if item["only_in_extra_dir"] else ""
+        print(f"  {item['name']:<32} [{item['origin']:<18}] {matrix}{extra_note}")
+
+    relevant_global = [g for g in report["global_skills"] if g["relevant_to_project"]]
+    if relevant_global and not args.include_global:
+        print(f"\n## Project-related inherited global skills ({len(relevant_global)})")
+        for item in relevant_global:
+            matrix = _format_tool_matrix(item["tool_status"], tools)
+            print(f"  {item['name']:<32} [{item['origin']:<18}] {matrix}")
+
+    if args.include_global:
+        print(f"\n## Inherited global skills ({len(report['global_skills'])})")
+        for item in report["global_skills"]:
+            matrix = _format_tool_matrix(item["tool_status"], tools)
+            override = " [overridden]" if item["overridden_by_project"] else ""
+            print(f"  {item['name']:<32} [{item['origin']:<18}] {matrix}{override}")
+    return 0
+
+
+def cmd_local_only_fanout(args: argparse.Namespace) -> int:
+    lo_root = Path(args.local_only_root).expanduser() if args.local_only_root else configured_local_only_root()
+    canon_root = Path(args.local_root).expanduser() if args.local_root else configured_local_root()
+    try:
+        if args.yes:
+            record = run_local_only_fanout(
+                lo_root,
+                canonical_root=canon_root,
+                tool_ids=args.tool or None,
+                yes=True,
+            )
+        else:
+            plan = build_local_only_fanout_plan(
+                lo_root,
+                canonical_root=canon_root,
+                tool_ids=args.tool or None,
+            )
+    except (ConfigError, FanoutError) as exc:
+        print(f"local-only-fanout failed: {exc}", file=sys.stderr)
+        return 2
+
+    if args.yes:
+        if args.json:
+            print(json.dumps(record, ensure_ascii=False, indent=2))
+        else:
+            if record.get("canonical_conflicts"):
+                print(f"canonical conflicts skipped: {', '.join(record['canonical_conflicts'])}")
+            for tool in record["tools"]:
+                if tool.get("skipped"):
+                    print(f"{tool['tool_id']}: skipped ({tool['skipped']})")
+                    continue
+                print(
+                    f"{tool['tool_id']}: executed {len(tool['executed'])}, "
+                    f"failed {len(tool['failed'])}, conflicts left alone {len(tool['conflicts'])}"
+                )
+                for failed in tool["failed"]:
+                    print(f"  FAILED {failed['action']} {failed['name']}: {failed['error']}")
+        failed = sum(len(t.get("failed", [])) for t in record["tools"])
+        return 1 if failed else 0
+
+    if args.json:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0
+    print(f"local-only: {plan['local_only_root']} ({plan['skills']} eligible skills)  [dry run]")
+    if plan.get("canonical_conflicts"):
+        print(f"canonical conflicts (skipped): {', '.join(plan['canonical_conflicts'])}")
+    if plan.get("skipped_skills"):
+        print(f"skipped packages: {plan['skipped_skills']}")
+    quiet = {"ok", "foreign_link"}
+    for tool in plan["tools"]:
+        print(f"\n## {tool['tool_id']} ({tool['mode']}) {tool['root']}")
+        if tool.get("skipped"):
+            print(f"  skipped: {tool['skipped']}")
+            continue
+        print(f"  actions: {tool['summary']}")
+        for item in tool["items"]:
+            if args.all_items or item["action"] not in quiet:
+                extra = f"  ({item['reason']})" if item.get("reason") else ""
+                link = f"  -> {item['link_target']}" if item.get("link_target") else ""
+                print(f"  {item['action']:<22} {item['name']}{link}{extra}")
     return 0
 
 
