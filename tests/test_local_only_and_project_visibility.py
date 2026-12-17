@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import http.client
 import json
 import os
@@ -8,6 +10,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from io import StringIO
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 from skill_sync_sidecar import cli
@@ -23,7 +26,7 @@ from skill_sync_sidecar.project_links import project_links, reconcile_projects
 from skill_sync_sidecar.project_visibility import build_projects_visibility, inspect_project_skills
 
 
-def _make_skill(parent: Path, name: str, *, manifest: dict | None = None, description: str = "test skill") -> Path:
+def _make_skill(parent: Path, name: str, *, manifest: Optional[dict] = None, description: str = "test skill") -> Path:
     skill_dir = parent / name
     skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(
