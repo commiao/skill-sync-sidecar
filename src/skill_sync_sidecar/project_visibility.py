@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -194,15 +195,22 @@ def _inspect_global_skills(
 
     result: List[Dict[str, object]] = []
     pid_lower = project_id.lower()
+    desc_pattern = (
+        re.compile(r"(?<![a-z0-9])" + re.escape(pid_lower) + r"(?![a-z0-9])", re.IGNORECASE)
+        if pid_lower and len(pid_lower) >= 3
+        else None
+    )
     for name in sorted(by_name):
         item = by_name[name]
         status_map: Dict[str, str] = item["tool_status"]
         mounted = [t for t in tool_order if status_map.get(t) == "mounted"]
         missing = [t for t in tool_order if status_map.get(t) != "mounted"]
         proj_tag = item.get("project_tag")
+        desc_text = str(item.get("description") or "")
         relevant = bool(
             (proj_tag and proj_tag.lower() == pid_lower)
             or (pid_lower and len(pid_lower) >= 3 and pid_lower in name.lower())
+            or (desc_pattern is not None and bool(desc_pattern.search(desc_text)))
         )
         result.append(
             {

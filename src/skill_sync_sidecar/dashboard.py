@@ -6762,13 +6762,18 @@ DASHBOARD_HTML = r"""<!doctype html>
     .project-vis-controls input.pv-extra { width:130px; }
     .project-vis-controls button { border:1px solid #3b7be0; background:#3b7be0; color:#fff; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
     .project-vis-controls button.pv-secondary { background:#f4f7fb; color:#2b4162; border-color:#d5dfe9; }
-    .project-vis-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:8px; margin:10px 0 12px; }
-    .project-vis-card { border:1px solid #e6ecf3; border-radius:10px; padding:10px 12px; background:#fafcff; }
+    .project-vis-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:10px 0 12px; }
+    @media(max-width:780px) { .project-vis-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    .project-vis-card { border:1px solid #e6ecf3; border-radius:10px; padding:10px 12px; background:#fafcff; min-width:0; }
     .project-vis-card strong { display:block; font-size:18px; color:#1f2d3d; }
-    .project-vis-card span { font-size:12px; color:#6b7c93; }
-    .pv-table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; }
-    .pv-table th, .pv-table td { border-bottom:1px solid #eef2f7; padding:7px 8px; text-align:left; vertical-align:top; }
-    .pv-table th { color:#5d6f86; font-weight:600; background:#f8fafc; }
+    .project-vis-card span { display:block; font-size:11.5px; color:#6b7c93; margin-top:2px; }
+    .pv-table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; table-layout:fixed; }
+    .pv-table th, .pv-table td { border-bottom:1px solid #eef2f7; padding:8px 8px; text-align:left; vertical-align:middle; }
+    .pv-table th { color:#5d6f86; font-weight:600; background:#f8fafc; white-space:nowrap; }
+    .pv-table .pv-col-origin { width:112px; white-space:nowrap; }
+    .pv-table .pv-col-tool { width:76px; text-align:center; white-space:nowrap; }
+    .pv-skill-name { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; color:#1f2d3d; word-break:break-word; }
+    .pv-skill-desc { font-size:11.5px; color:#6b7c93; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .pv-badge { display:inline-block; padding:2px 7px; border-radius:999px; font-size:11px; border:1px solid #dce4ef; background:#f5f8fc; color:#41546b; }
     .pv-badge.canonical { background:#eefaf4; border-color:#cdebd9; color:#256e4d; }
     .pv-badge.local-only { background:#eef4ff; border-color:#cfe0ff; color:#2e5cb8; }
@@ -6979,7 +6984,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         </div>
       </div>
     </details>
-    <details id="project-visibility-panel" class="project-vis-panel panel">
+    <details id="project-visibility-panel" class="project-vis-panel panel" open>
       <summary class="skill-inventory-head">
         <span>
           <strong>按项目查看可用 Skill</strong>
@@ -14963,9 +14968,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function pvToolCell(status) {
-      if (status === "mounted") return '<td class="pv-cell-ok" title="已挂载">✓</td>';
-      if (status === "broken") return '<td class="pv-cell-broken" title="软链失效或缺少 SKILL.md">!</td>';
-      return '<td class="pv-cell-miss" title="未挂载">-</td>';
+      if (status === "mounted") return '<td class="pv-col-tool pv-cell-ok" title="已挂载">✓</td>';
+      if (status === "broken") return '<td class="pv-col-tool pv-cell-broken" title="软链失效或缺少 SKILL.md">!</td>';
+      return '<td class="pv-col-tool pv-cell-miss" title="未挂载">-</td>';
     }
 
     function renderProjectVisibilityTable(items, tools, emptyText) {
@@ -14976,19 +14981,19 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!filtered.length) {
         return `<div class="pv-meta-note">${escapeHtml(emptyText)}</div>`;
       }
-      const head = tools.map((t) => `<th style="text-align:center;">${escapeHtml(t)}</th>`).join("");
+      const head = tools.map((t) => `<th class="pv-col-tool">${escapeHtml(t)}</th>`).join("");
       const rows = filtered.map((it) => {
         const status = it.tool_status || {};
         const cells = tools.map((t) => pvToolCell(status[t])).join("");
-        const notes = [];
-        if (it.only_in_extra_dir) notes.push("仅自定义目录");
-        if (it.overridden_by_project) notes.push("已被项目级覆盖");
-        if (Array.isArray(it.locations) && it.locations.length) notes.push(it.locations.join(", "));
-        const sub = notes.length ? `<div class="pv-meta-note">${escapeHtml(notes.join(" · "))}</div>` : "";
-        const desc = it.description ? `<div class="pv-meta-note">${escapeHtml(String(it.description).slice(0, 90))}</div>` : "";
-        return `<tr><td class="mono"><strong>${escapeHtml(it.name || "")}</strong>${desc}${sub}</td><td>${pvOriginBadge(it.origin)}</td>${cells}</tr>`;
+        const tags = [];
+        if (it.only_in_extra_dir) tags.push('<span class="pv-badge dir-local">仅自定义目录</span>');
+        if (it.overridden_by_project) tags.push('<span class="pv-badge tracked">已被项目级覆盖</span>');
+        const locTitle = Array.isArray(it.locations) && it.locations.length ? ` title="${escapeHtml(it.locations.join('\n'))}"` : "";
+        const desc = it.description ? `<div class="pv-skill-desc" title="${escapeHtml(String(it.description))}">${escapeHtml(String(it.description))}</div>` : "";
+        const tagHtml = tags.length ? ` ${tags.join(" ")}` : "";
+        return `<tr><td${locTitle}><div class="pv-skill-name">${escapeHtml(it.name || "")}${tagHtml}</div>${desc}</td><td class="pv-col-origin">${pvOriginBadge(it.origin)}</td>${cells}</tr>`;
       }).join("");
-      return `<table class="pv-table"><thead><tr><th>Skill</th><th>来源</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+      return `<table class="pv-table"><thead><tr><th>Skill</th><th class="pv-col-origin">来源</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
     }
 
     function renderActiveProjectReport(report) {

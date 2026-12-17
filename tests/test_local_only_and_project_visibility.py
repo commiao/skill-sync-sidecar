@@ -313,10 +313,17 @@ class ObserveAndProjectVisibilityTest(unittest.TestCase):
             manifest={"skill_id": "company-repo-helper", "scope": "personal", "project": "company-repo", "targets": ["claude-code", "codex"]},
             description="Local-only helper",
         )
+        desc_matched = _make_skill(
+            self.canonical,
+            "generic-triage",
+            manifest={"skill_id": "generic-triage", "scope": "global", "targets": ["claude-code", "codex"]},
+            description="Triage failures in company-repo service pipelines.",
+        )
         for tid in ("claude-code", "codex", "cursor", "qoder"):
             (self.tool_roots[tid] / "shared-global").symlink_to(canon_global, target_is_directory=True)
         for tid in ("claude-code", "codex"):
             (self.tool_roots[tid] / "company-repo-helper").symlink_to(lo_global, target_is_directory=True)
+            (self.tool_roots[tid] / "generic-triage").symlink_to(desc_matched, target_is_directory=True)
 
         # 以 observe 模式登记
         project_links("company-repo", root=repo, extra_dirs=["skills"], observe=True, state=self.state, yes=True)
@@ -341,7 +348,8 @@ class ObserveAndProjectVisibilityTest(unittest.TestCase):
         self.assertEqual(glob_by_name["shared-global"]["origin"], "sidecar-canonical")
         self.assertEqual(glob_by_name["company-repo-helper"]["origin"], "sidecar-local-only")
         self.assertTrue(glob_by_name["company-repo-helper"]["relevant_to_project"])
-        self.assertEqual(report["summary"]["per_tool_counts"]["claude-code"], {"project": 1, "global": 2, "total": 3})
+        self.assertTrue(glob_by_name["generic-triage"]["relevant_to_project"])
+        self.assertEqual(report["summary"]["per_tool_counts"]["claude-code"], {"project": 1, "global": 3, "total": 4})
         self.assertEqual(report["summary"]["per_tool_counts"]["cursor"], {"project": 0, "global": 1, "total": 1})
 
         # 测试 /api/project-skills HTTP 接口
