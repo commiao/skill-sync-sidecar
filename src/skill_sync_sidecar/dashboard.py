@@ -271,7 +271,12 @@ def _compact_project_visibility(pv: object) -> dict:
     for proj in pv.get("projects") or []:
         if not isinstance(proj, dict):
             continue
-        globals_list = proj.get("global_skills") if isinstance(proj.get("global_skills"), list) else []
+        if isinstance(proj.get("global_skills"), list):
+            relevant_globals = [g for g in proj["global_skills"] if isinstance(g, dict) and g.get("relevant_to_project")]
+        elif isinstance(proj.get("relevant_global_skills"), list):
+            relevant_globals = proj["relevant_global_skills"]
+        else:
+            relevant_globals = []
         compact_projects.append({
             "project_id": proj.get("project_id"),
             "root": proj.get("root"),
@@ -283,7 +288,7 @@ def _compact_project_visibility(pv: object) -> dict:
             "tools": proj.get("tools", ["claude-code", "codex", "cursor", "qoder"]),
             "extra_dirs": proj.get("extra_dirs", []),
             "project_skills": proj.get("project_skills", []),
-            "relevant_global_skills": [g for g in globals_list if isinstance(g, dict) and g.get("relevant_to_project")],
+            "relevant_global_skills": relevant_globals,
             "summary": proj.get("summary", {}),
             "error": proj.get("error"),
         })

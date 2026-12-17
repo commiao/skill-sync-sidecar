@@ -360,8 +360,14 @@ class ObserveAndProjectVisibilityTest(unittest.TestCase):
             tools=self.tools,
         )
         compact = _compact_project_visibility(overview)
+        compact_twice = _compact_project_visibility(compact)
         self.assertEqual(compact["project_count"], 1)
         self.assertEqual(len(compact["local_only_skills"]), 1)
+        self.assertEqual(len(compact["projects"][0]["relevant_global_skills"]), 2)
+        self.assertEqual(
+            compact_twice["projects"][0]["relevant_global_skills"],
+            compact["projects"][0]["relevant_global_skills"],
+        )
 
         handler = _handler_factory(
             status_provider=lambda: {"ok": True, "dashboard": {"project_visibility": compact}},
