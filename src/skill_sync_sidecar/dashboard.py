@@ -6760,49 +6760,31 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-module-group > .skill-group-body > .skill-inventory-row { box-shadow:none; border-color:#edf1f6; }
     @media(max-width:900px) { .skill-module-group > summary { flex-wrap:wrap; gap:10px; padding:14px; } .skill-module-status { max-width:none; width:100%; justify-content:flex-start; padding-left:69px; order:5; } .skill-module-toolbar { flex-wrap:wrap; } }
     @media(max-width:600px) { .skill-module-main > strong { font-size:14px; gap:6px; } .skill-module-logo { flex-basis:34px; width:34px; height:34px; font-size:16px; } .skill-module-status { padding-left:53px; } .skill-module-toggle { margin-left:0; } .skill-module-group > .skill-group-body { padding:0 6px 7px; } }
-    .project-vis-panel { display:flex; flex-direction:column; gap:14px; }
-    .project-vis-panel.tab-hidden { display:none; }
-    .pv-card-shell { background:#fff; border:1px solid #e6ecf3; border-radius:14px; padding:16px 18px; }
-    .pv-project-pills { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-    .pv-project-pill { display:inline-flex; align-items:center; gap:6px; border:1px solid #dce4ef; background:#fff; color:#2b3e55; border-radius:999px; padding:6px 13px; font-size:13px; font-weight:500; cursor:pointer; transition:all .15s ease; }
-    .pv-project-pill:hover { border-color:#93b6f0; background:#f5f9ff; }
-    .pv-project-pill.active { background:#2563eb; border-color:#2563eb; color:#fff; box-shadow:0 2px 6px rgba(37,99,235,.18); }
-    .pv-project-pill .pv-pill-tag { font-size:11px; opacity:.8; padding:1px 6px; border-radius:999px; background:rgba(15,23,42,.06); }
-    .pv-project-pill.active .pv-pill-tag { background:rgba(255,255,255,.22); opacity:1; }
-    .pv-adhoc-details { margin-top:10px; }
-    .pv-adhoc-details > summary { font-size:12.5px; color:#5b6e87; cursor:pointer; user-select:none; }
-    .project-vis-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
-    .project-vis-controls input { border:1px solid #d5dfe9; border-radius:8px; padding:6px 10px; font-size:13px; background:#fff; color:#1f2d3d; }
-    .project-vis-controls input.pv-path { flex:1 1 260px; min-width:200px; }
-    .project-vis-controls input.pv-extra { width:150px; }
-    .project-vis-controls button, .pv-action-btn { border:1px solid #2563eb; background:#2563eb; color:#fff; border-radius:8px; padding:6px 13px; font-size:12.5px; font-weight:500; cursor:pointer; }
-    .pv-action-btn.pv-secondary { background:#fff; color:#334155; border-color:#d5dfe9; }
-    .pv-action-btn.pv-secondary:hover { background:#f8fafc; border-color:#b8c7da; }
-    .project-vis-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:12px 0 4px; }
-    @media(max-width:780px) { .project-vis-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    .project-vis-card { border:1px solid #e6ecf3; border-radius:12px; padding:12px 14px; background:#fbfdff; min-width:0; }
-    .project-vis-card strong { display:block; font-size:20px; color:#162235; line-height:1.2; }
-    .project-vis-card .pv-card-label { display:block; font-size:12px; font-weight:600; color:#334155; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .project-vis-card .pv-card-sub { display:block; font-size:11.5px; color:#6b7c93; margin-top:2px; white-space:nowrap; }
-    .pv-table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; table-layout:fixed; }
-    .pv-table th, .pv-table td { border-bottom:1px solid #eef2f7; padding:9px 8px; text-align:left; vertical-align:middle; }
-    .pv-table th { color:#5d6f86; font-weight:600; background:#f8fafc; white-space:nowrap; }
-    .pv-table .pv-col-origin { width:114px; white-space:nowrap; }
-    .pv-table .pv-col-tool { width:78px; text-align:center; white-space:nowrap; }
-    .pv-skill-name { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; color:#1f2d3d; word-break:break-word; }
-    .pv-skill-desc { font-size:11.5px; color:#6b7c93; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .pv-badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; border:1px solid #dce4ef; background:#f5f8fc; color:#41546b; }
-    .pv-badge.canonical { background:#eefaf4; border-color:#cdebd9; color:#256e4d; }
-    .pv-badge.local-only { background:#eef4ff; border-color:#cfe0ff; color:#2e5cb8; }
-    .pv-badge.tracked { background:#f3f6fa; border-color:#d5dfec; color:#3a4f6b; }
-    .pv-badge.untracked, .pv-badge.dir-local { background:#fff8eb; border-color:#f5deb3; color:#8f6019; }
-    .pv-badge.foreign { background:#fdf1f2; border-color:#f5cdd2; color:#a13542; }
-    .pv-cell-ok { color:#1f7a4c; font-weight:700; text-align:center; }
-    .pv-cell-miss { color:#b0bac6; text-align:center; }
-    .pv-cell-broken { color:#c93748; font-weight:700; text-align:center; }
-    .pv-subhead { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:2px 0 4px; font-size:13.5px; color:#1e293b; }
-    .pv-local-only-box { border:1px solid #dce6f5; border-radius:12px; padding:14px 16px; background:#f8fbff; }
-    .pv-meta-note { font-size:12px; color:#64748b; margin:4px 0; }
+    .project-vis-panel { display: grid; gap: 14px; }
+    .project-vis-panel.tab-hidden { display: none; }
+    .pv-groups { display: grid; gap: 12px; }
+    .pv-adhoc-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; padding-top: 8px; }
+    .pv-adhoc-fields input { height: 36px; padding: 0 10px; border: 1px solid #d9e0e8; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; }
+    .pv-adhoc-fields input.pv-path { flex: 1 1 280px; min-width: 200px; }
+    .pv-adhoc-fields input.pv-extra { flex: 0 1 160px; min-width: 120px; }
+    .pv-skill-row { grid-template-columns: 40px minmax(200px, 1fr) 168px 206px; min-height: 82px; padding: 14px 16px; gap: 16px; }
+    .pv-skill-row .skill-inventory-row-icon { grid-column: 1; grid-row: 1; }
+    .pv-skill-row .skill-inventory-row-main { grid-column: 2; grid-row: 1; min-width: 0; }
+    .pv-skill-row .skill-row-status { grid-column: 3; grid-row: 1; }
+    .pv-skill-row .skill-tool-coverage { grid-column: 4; grid-row: 1; padding-bottom: 0; overflow: visible; }
+    .pv-skill-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+    .tool-icon-button.pv-tool-broken { border-color: #f3c2c7; background: #fff2f3; }
+    .tool-icon-button.pv-tool-broken .tool-icon-state { background: #cf3a49; }
+    .pv-empty-note { margin: 4px 6px 8px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 1040px) {
+      .pv-skill-row { grid-template-columns: 36px minmax(0, 1fr) 160px; gap: 12px; }
+      .pv-skill-row .skill-tool-coverage { grid-column: 2 / -1; grid-row: 2; border-left: 0; padding-left: 0; }
+    }
+    @media (max-width: 700px) {
+      .pv-skill-row { grid-template-columns: 32px minmax(0, 1fr); gap: 10px; padding: 12px; }
+      .pv-skill-row .skill-row-status { grid-column: 2; grid-row: 2; flex-direction: row; flex-wrap: wrap; align-items: center; }
+      .pv-skill-row .skill-tool-coverage { grid-column: 1 / -1; grid-row: 3; }
+    }
   </style>
 </head>
 <body>
@@ -6884,44 +6866,82 @@ DASHBOARD_HTML = r"""<!doctype html>
       <button type="button" class="dashboard-tab-button" data-dashboard-tab="other" onclick="selectDashboardTab('other')">其他</button>
     </nav>
     <section id="project-visibility-panel" class="project-vis-panel tab-hidden" aria-label="按项目查看可用 Skill">
-      <div class="skills-heading-row">
-        <div>
-          <div class="eyebrow">PROJECT VISIBILITY</div>
-          <h2>按项目查看</h2>
-          <p id="project-vis-summary">读取中</p>
-        </div>
-        <div class="skills-heading-actions">
-          <button id="project-vis-toggle-global" class="pv-action-btn pv-secondary" type="button">展开全部继承全局</button>
-        </div>
-      </div>
-      <div class="pv-card-shell">
-        <div id="project-vis-pills" class="pv-project-pills" role="tablist" aria-label="已登记项目"></div>
-        <details class="pv-adhoc-details">
-          <summary>查看其他未登记的本机目录…</summary>
-          <div class="project-vis-controls">
-            <input id="project-vis-path" class="pv-path" type="text" placeholder="输入本机目录路径，如 /Users/mac/workspace/liblibai-monorepo" />
-            <input id="project-vis-extra" class="pv-extra" type="text" placeholder="额外目录（如 skills）" />
-            <button id="project-vis-inspect" type="button">即时查看</button>
+      <div class="skills-hub-header">
+        <div class="skills-heading-row">
+          <div>
+            <div class="eyebrow">PROJECT VISIBILITY</div>
+            <h2>按项目查看</h2>
+            <p id="project-vis-summary">读取中</p>
           </div>
+          <div class="skills-heading-actions">
+            <button id="project-vis-toggle-global" type="button">展开全部继承全局</button>
+          </div>
+        </div>
+      </div>
+      <div class="skill-dimensions">
+        <fieldset class="skill-dimension">
+          <legend>已登记项目</legend>
+          <div id="project-vis-pills" class="skill-dimension-options" role="tablist" aria-label="已登记项目"></div>
+        </fieldset>
+        <fieldset class="skill-dimension">
+          <legend>工具挂载</legend>
+          <div id="project-vis-cards" class="skill-dimension-options"></div>
+        </fieldset>
+        <div class="skill-dimension skill-dimension-toolbar">
+          <label class="skill-search-field">
+            <span aria-hidden="true">⌕</span>
+            <input id="project-vis-search" type="search" placeholder="搜索本项目可用 Skill 名称或描述…" />
+          </label>
+          <details class="skill-more-tools">
+            <summary>查看未登记目录</summary>
+            <div class="pv-adhoc-fields">
+              <input id="project-vis-path" class="pv-path" type="text" placeholder="本机目录路径，如 /Users/mac/workspace/liblibai-monorepo" />
+              <input id="project-vis-extra" class="pv-extra" type="text" placeholder="额外目录（如 skills）" />
+              <button id="project-vis-inspect" type="button" class="primary">即时查看</button>
+            </div>
+          </details>
+        </div>
+        <p id="project-vis-meta" class="skill-dimensions-note">读取中</p>
+      </div>
+      <div id="project-vis-result-note" class="skill-inventory-result-note"></div>
+      <div class="pv-groups">
+        <details id="pv-group-project" class="skill-module-group" open>
+          <summary>
+            <span class="skill-module-logo" aria-hidden="true">P</span>
+            <span class="skill-module-main">
+              <strong>本项目专属 Skill <b id="project-vis-project-count">0 个</b></strong>
+              <small>项目目录内直接发现的 Skill（含 .claude / .agents / .cursor / .qoder 及额外目录）</small>
+            </span>
+            <span id="project-vis-project-status" class="skill-module-status"></span>
+            <span class="skill-module-toggle"><span class="module-show">展开</span><span class="module-hide">收起</span></span>
+          </summary>
+          <div id="project-vis-project-table" class="skill-group-body"></div>
         </details>
-        <div id="project-vis-meta" class="pv-meta-note" style="margin-top:12px;"></div>
-        <div id="project-vis-cards" class="project-vis-cards"></div>
+        <details id="pv-group-global" class="skill-module-group" open>
+          <summary>
+            <span class="skill-module-logo" aria-hidden="true">G</span>
+            <span class="skill-module-main">
+              <strong><span id="project-vis-global-title">与本项目相关的继承全局 Skill</span> <b id="project-vis-global-count">0 个</b></strong>
+              <small>来自用户全局目录，进入该项目时自动继承生效的 Skill</small>
+            </span>
+            <span id="project-vis-global-status" class="skill-module-status"></span>
+            <span class="skill-module-toggle"><span class="module-show">展开</span><span class="module-hide">收起</span></span>
+          </summary>
+          <div id="project-vis-global-table" class="skill-group-body"></div>
+        </details>
+        <details id="pv-group-local-only" class="skill-module-group" open>
+          <summary>
+            <span class="skill-module-logo" aria-hidden="true">L</span>
+            <span class="skill-module-main">
+              <strong>本机第二正本 local-only/ <b id="project-vis-local-only-count">0 个</b></strong>
+              <small id="project-vis-local-only-root">暂不上云，由 sidecar 统一本机扇出到目标工具</small>
+            </span>
+            <span class="skill-module-status"><span>暂不上云</span></span>
+            <span class="skill-module-toggle"><span class="module-show">展开</span><span class="module-hide">收起</span></span>
+          </summary>
+          <div id="project-vis-local-only" class="skill-group-body"></div>
+        </details>
       </div>
-      <div class="pv-card-shell">
-        <div class="pv-subhead">
-          <strong>本项目专属 Skill</strong>
-          <span id="project-vis-project-count" class="pv-meta-note"></span>
-        </div>
-        <div id="project-vis-project-table"></div>
-      </div>
-      <div class="pv-card-shell">
-        <div class="pv-subhead">
-          <strong id="project-vis-global-title">与本项目相关的继承全局 Skill</strong>
-          <input id="project-vis-search" type="search" placeholder="过滤 skill 名称…" style="border:1px solid #d5dfe9;border-radius:8px;padding:4px 10px;font-size:12.5px;" />
-        </div>
-        <div id="project-vis-global-table"></div>
-      </div>
-      <div id="project-vis-local-only" class="pv-local-only-box"></div>
     </section>
     <section id="simple-workbench-panel" class="simple-workbench panel" aria-label="Skill 工作台">
       <div class="simple-workbench-head">
@@ -14984,60 +15004,111 @@ DASHBOARD_HTML = r"""<!doctype html>
     let lastProjectVisibility = null;
     let activeProjectReport = null;
     let showAllProjectGlobals = false;
+    let activeProjectToolFilter = "all";
 
-    function pvOriginBadge(origin) {
+    const PV_TOOL_LABELS = {
+      "claude-code": "Claude",
+      "codex": "Codex",
+      "cursor": "Cursor",
+      "qoder": "Qoder",
+    };
+
+    function pvToolLabel(id) {
+      return PV_TOOL_LABELS[id] || id;
+    }
+
+    function pvOriginMeta(origin) {
       const map = {
-        "sidecar-canonical": ["云端正本", "canonical"],
-        "sidecar-local-only": ["本机 local-only", "local-only"],
-        "repo-tracked": ["仓内 Git 跟踪", "tracked"],
-        "repo-untracked": ["仓内未跟踪", "untracked"],
-        "dir-local": ["目录本地", "dir-local"],
-        "tool-local": ["工具本地", "untracked"],
-        "foreign-link": ["外部软链", "foreign"],
+        "sidecar-canonical": ["云端正本", "published"],
+        "sidecar-local-only": ["本机 local-only", "personal"],
+        "repo-tracked": ["仓内 Git 跟踪", "confirming"],
+        "repo-untracked": ["仓内未跟踪", "unpublished"],
+        "dir-local": ["目录本地", "changed"],
+        "tool-local": ["工具本地", "tool"],
+        "foreign-link": ["外部软链", "retired"],
       };
-      const [label, cls] = map[origin] || [origin || "未知", ""];
-      return `<span class="pv-badge ${cls}">${escapeHtml(label)}</span>`;
+      return map[origin] || [origin || "未知", ""];
     }
 
-    function pvToolCell(status) {
-      if (status === "mounted") return '<td class="pv-col-tool pv-cell-ok" title="已挂载">✓</td>';
-      if (status === "broken") return '<td class="pv-col-tool pv-cell-broken" title="软链失效或缺少 SKILL.md">!</td>';
-      return '<td class="pv-col-tool pv-cell-miss" title="未挂载">-</td>';
-    }
-
-    function renderProjectVisibilityTable(items, tools, emptyText) {
-      const q = ($("project-vis-search") ? $("project-vis-search").value : "").trim().toLowerCase();
-      const filtered = q
-        ? items.filter((it) => String(it.name || "").toLowerCase().includes(q) || String(it.description || "").toLowerCase().includes(q))
-        : items;
-      if (!filtered.length) {
-        return `<div class="pv-meta-note">${escapeHtml(emptyText)}</div>`;
-      }
-      const head = tools.map((t) => `<th class="pv-col-tool">${escapeHtml(t)}</th>`).join("");
-      const rows = filtered.map((it) => {
-        const status = it.tool_status || {};
-        const cells = tools.map((t) => pvToolCell(status[t])).join("");
-        const tags = [];
-        if (it.only_in_extra_dir) tags.push('<span class="pv-badge dir-local">仅自定义目录</span>');
-        if (it.overridden_by_project) tags.push('<span class="pv-badge tracked">已被项目级覆盖</span>');
-        const locTitle = Array.isArray(it.locations) && it.locations.length ? ` title="${escapeHtml(it.locations.join('\n'))}"` : "";
-        const desc = it.description ? `<div class="pv-skill-desc" title="${escapeHtml(String(it.description))}">${escapeHtml(String(it.description))}</div>` : "";
-        const tagHtml = tags.length ? ` ${tags.join(" ")}` : "";
-        return `<tr><td${locTitle}><div class="pv-skill-name">${escapeHtml(it.name || "")}${tagHtml}</div>${desc}</td><td class="pv-col-origin">${pvOriginBadge(it.origin)}</td>${cells}</tr>`;
+    function pvRenderToolCoverage(toolStatus, tools, locations) {
+      const locNote = Array.isArray(locations) && locations.length ? `\n${locations.join("\n")}` : "";
+      let mounted = 0;
+      const icons = tools.map((t) => {
+        const st = toolStatus && toolStatus[t];
+        const ok = st === "mounted";
+        const broken = st === "broken";
+        if (ok) mounted += 1;
+        const stateText = ok ? "已挂载" : (broken ? "软链失效或缺少 SKILL.md" : "未挂载");
+        const cls = `skill-tool-presence tool-icon-button ${ok ? "installed" : (broken ? "pv-tool-broken" : "unreported")}`;
+        const mark = ok ? "✓" : (broken ? "!" : "−");
+        const tip = `${pvToolLabel(t)} · ${stateText}${locNote}`;
+        return `<span class="${cls}" title="${escapeHtml(tip)}" role="img" aria-label="${escapeHtml(tip)}">${toolIconSvg(t)}<span class="tool-icon-state" aria-hidden="true">${mark}</span></span>`;
       }).join("");
-      return `<table class="pv-table"><thead><tr><th>Skill</th><th class="pv-col-origin">来源</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+      return `<div class="skill-tool-coverage"><div class="skill-tool-coverage-group"><small>工具挂载 <b>${mounted}/${tools.length}</b></small><div class="tool-icon-grid">${icons}</div></div></div>`;
+    }
+
+    function renderProjectVisibilityRows(items, tools, layer, emptyText) {
+      const q = ($("project-vis-search") ? $("project-vis-search").value : "").trim().toLowerCase();
+      const filtered = items.filter((it) => {
+        if (activeProjectToolFilter !== "all") {
+          const st = it.tool_status && it.tool_status[activeProjectToolFilter];
+          if (st !== "mounted") return false;
+        }
+        if (!q) return true;
+        return String(it.name || "").toLowerCase().includes(q)
+          || String(it.description || "").toLowerCase().includes(q)
+          || String(it.origin || "").toLowerCase().includes(q);
+      });
+      if (!filtered.length) {
+        return `<div class="pv-empty-note">${escapeHtml(emptyText)}</div>`;
+      }
+      return filtered.map((it) => {
+        const name = String(it.name || "");
+        const initial = (name.replace(/[^A-Za-z0-9一-龥]/g, "")[0] || "S").toUpperCase();
+        const [originLabel, originState] = pvOriginMeta(it.origin);
+        const scopeCls = layer === "project" ? "scope-project" : "scope-global";
+        const scopeLabel = layer === "project" ? "private · 项目专属" : "public · 继承全局";
+        const badges = [];
+        if (it.only_in_extra_dir) badges.push('<span class="skill-location-badge">仅自定义目录</span>');
+        if (it.overridden_by_project) badges.push('<span class="skill-location-badge">已被项目级覆盖</span>');
+        if (Array.isArray(it.locations) && it.locations.length) {
+          badges.push(`<span class="skill-location-badge" title="${escapeHtml(it.locations.join('\n'))}">${escapeHtml(it.locations.length === 1 ? it.locations[0].replace(/^\/Users\/[^/]+/, "~") : `${it.locations.length} 处路径`)}</span>`);
+        }
+        const desc = it.description
+          ? `<p class="skill-inventory-description" title="${escapeHtml(String(it.description))}">${escapeHtml(String(it.description))}</p>`
+          : "";
+        return `<article class="skill-inventory-row pv-skill-row">
+          <span class="skill-inventory-row-icon" aria-hidden="true">${escapeHtml(initial)}</span>
+          <div class="skill-inventory-row-main">
+            <div class="skill-row-title"><strong class="skill-inventory-name">${escapeHtml(name)}</strong></div>
+            ${desc}
+            ${badges.length ? `<div class="pv-skill-badges">${badges.join("")}</div>` : ""}
+          </div>
+          <div class="skill-row-status">
+            <span class="skill-row-scope ${scopeCls}">${scopeLabel}</span>
+            <div class="skill-row-publication">
+              <span class="skill-publication-state ${originState}">${escapeHtml(originLabel)}</span>
+            </div>
+          </div>
+          ${pvRenderToolCoverage(it.tool_status, tools, it.locations)}
+        </article>`;
+      }).join("");
     }
 
     function renderActiveProjectReport(report) {
       if (!report) {
-        $("project-vis-meta").textContent = "暂无已登记项目；可在上方输入任意本机目录路径即时查看。";
+        $("project-vis-meta").textContent = "暂无已登记项目；可点上方「查看未登记目录」输入任意本机路径即时查看。";
         $("project-vis-cards").innerHTML = "";
+        $("project-vis-result-note").textContent = "";
         $("project-vis-project-table").innerHTML = "";
         $("project-vis-global-table").innerHTML = "";
         return;
       }
       activeProjectReport = report;
       const tools = Array.isArray(report.tools) && report.tools.length ? report.tools : ["claude-code", "codex", "cursor", "qoder"];
+      if (activeProjectToolFilter !== "all" && !tools.includes(activeProjectToolFilter)) {
+        activeProjectToolFilter = "all";
+      }
       const summary = report.summary || {};
       const perTool = summary.per_tool_counts || {};
       const modeLabel = report.mode === "observe" ? "只读观察" : (report.mode === "ad-hoc" ? "临时查看" : (report.discover ? "受管 · 自动发现" : "受管 · 固定清单"));
@@ -15045,17 +15116,37 @@ DASHBOARD_HTML = r"""<!doctype html>
       const partial = Array.isArray(summary.partial_mount_project_skills) ? summary.partial_mount_project_skills : [];
       const warn = partial.length ? ` · ⚠ ${partial.length} 个项目 skill 未全工具挂载` : "";
       $("project-vis-meta").textContent = `${report.project_id}（${modeLabel} / ${gitLabel}）· ${report.root}${warn}`;
-      $("project-vis-cards").innerHTML = [
-        `<div class="project-vis-card"><strong>${escapeHtml(String(summary.effective_total ?? 0))}</strong><span class="pv-card-label">可用总数</span><span class="pv-card-sub">项目 ${escapeHtml(String(summary.project_skill_count ?? 0))} · 全局 ${escapeHtml(String(summary.global_skill_count ?? 0))}</span></div>`,
+
+      const toolOptionsHtml = [
+        `<button type="button" class="skill-dimension-option${activeProjectToolFilter === "all" ? " active" : ""}" data-pv-tool="all"><span><strong>全部工具</strong><small>项目 ${escapeHtml(String(summary.project_skill_count ?? 0))} · 全局 ${escapeHtml(String(summary.global_skill_count ?? 0))}</small></span><b>${escapeHtml(String(summary.effective_total ?? 0))}</b></button>`,
         ...tools.map((t) => {
           const c = perTool[t] || { project: 0, global: 0, total: 0 };
-          return `<div class="project-vis-card"><strong>${escapeHtml(String(c.total))}</strong><span class="pv-card-label">${escapeHtml(t)}</span><span class="pv-card-sub">项目 ${escapeHtml(String(c.project))} · 全局 ${escapeHtml(String(c.global))}</span></div>`;
+          const active = activeProjectToolFilter === t;
+          return `<button type="button" class="skill-dimension-option${active ? " active" : ""}" data-pv-tool="${escapeHtml(t)}"><span><strong>${escapeHtml(pvToolLabel(t))}</strong><small>项目 ${escapeHtml(String(c.project))} · 全局 ${escapeHtml(String(c.global))}</small></span><b>${escapeHtml(String(c.total))}</b></button>`;
         }),
       ].join("");
+      const cardsEl = $("project-vis-cards");
+      cardsEl.innerHTML = toolOptionsHtml;
+      cardsEl.querySelectorAll("button[data-pv-tool]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeProjectToolFilter = btn.dataset.pvTool || "all";
+          renderActiveProjectReport(activeProjectReport);
+        });
+      });
 
       const projSkills = Array.isArray(report.project_skills) ? report.project_skills : [];
-      $("project-vis-project-count").textContent = `共 ${projSkills.length} 个`;
-      $("project-vis-project-table").innerHTML = renderProjectVisibilityTable(projSkills, tools, "该项目目录下暂无项目专属 skill。");
+      $("project-vis-project-count").textContent = `${projSkills.length} 个 Skill`;
+      $("project-vis-project-status").innerHTML = partial.length
+        ? `<span class="module-warning">${partial.length} 个未全挂</span>`
+        : (projSkills.length ? '<span class="module-published">已覆盖</span>' : "<span>暂无专属</span>");
+      $("project-vis-project-table").innerHTML = renderProjectVisibilityRows(
+        projSkills,
+        tools,
+        "project",
+        activeProjectToolFilter === "all"
+          ? "该项目目录下暂无项目专属 skill。"
+          : `当前工具（${pvToolLabel(activeProjectToolFilter)}）下没有已挂载的项目专属 skill。`
+      );
 
       const hasFullGlobals = Array.isArray(report.global_skills);
       const globalsToShow = (showAllProjectGlobals && hasFullGlobals)
@@ -15064,14 +15155,24 @@ DASHBOARD_HTML = r"""<!doctype html>
             ? report.relevant_global_skills
             : (hasFullGlobals ? report.global_skills.filter((g) => g.relevant_to_project) : []));
       $("project-vis-global-title").textContent = (showAllProjectGlobals && hasFullGlobals)
-        ? `全部继承全局 Skill（${report.global_skills.length}）`
-        : `与本项目相关的继承全局 Skill（${globalsToShow.length} / 总全局 ${summary.global_skill_count ?? 0}）`;
+        ? "全部继承全局 Skill"
+        : "与本项目相关的继承全局 Skill";
+      $("project-vis-global-count").textContent = (showAllProjectGlobals && hasFullGlobals)
+        ? `${report.global_skills.length} 个 Skill`
+        : `${globalsToShow.length} / ${summary.global_skill_count ?? 0} 个`;
+      $("project-vis-global-status").innerHTML = (showAllProjectGlobals && hasFullGlobals)
+        ? '<span class="module-selected">全部继承</span>'
+        : `<span>总全局 ${escapeHtml(String(summary.global_skill_count ?? 0))}</span>`;
       $("project-vis-toggle-global").textContent = showAllProjectGlobals ? "仅看与本项目相关全局" : "展开全部继承全局";
-      $("project-vis-global-table").innerHTML = renderProjectVisibilityTable(
+      $("project-vis-global-table").innerHTML = renderProjectVisibilityRows(
         globalsToShow,
         tools,
-        showAllProjectGlobals ? "未发现继承全局 skill。" : "未发现与该项目直接关联的全局 skill（可点“展开全部继承全局”查看全部）。"
+        "global",
+        showAllProjectGlobals ? "未发现匹配的继承全局 skill。" : "未发现与该项目直接关联的全局 skill（可点右上角“展开全部继承全局”查看全部）。"
       );
+
+      const toolNote = activeProjectToolFilter === "all" ? "全部工具" : `仅看 ${pvToolLabel(activeProjectToolFilter)} 已挂载`;
+      $("project-vis-result-note").textContent = `当前项目：${report.project_id} · ${toolNote} · 可用总数 ${summary.effective_total ?? 0} 个（项目专属 ${projSkills.length} + 继承全局 ${summary.global_skill_count ?? 0}）`;
     }
 
     function renderLocalOnlySummary(pv) {
@@ -15079,23 +15180,48 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!box) return;
       const items = Array.isArray(pv && pv.local_only_skills) ? pv.local_only_skills : [];
       const root = (pv && pv.local_only_root) || "";
+      const cntEl = $("project-vis-local-only-count");
+      const rootEl = $("project-vis-local-only-root");
+      if (cntEl) cntEl.textContent = `${items.length} 个 Skill`;
+      if (rootEl) rootEl.textContent = root ? `${root} · 暂不上云，由 sidecar 统一本机扇出` : "暂不上云，由 sidecar 统一本机扇出";
       if (!items.length) {
-        box.innerHTML = `<strong>本机第二正本 local-only/（暂不上云）</strong><div class="pv-meta-note">当前目录 ${escapeHtml(root || "未创建")} 中暂无 skill。</div>`;
+        box.innerHTML = '<div class="pv-empty-note">当前 local-only 目录中暂无 skill。</div>';
         return;
       }
-      const rows = items.map((it) => {
-        const targets = Array.isArray(it.targets) && it.targets.length ? it.targets.join(", ") : "未声明 targets";
-        const conflict = it.canonical_conflict ? ' <span class="pv-badge foreign">与云端正本同名冲突</span>' : "";
-        return `<li><span class="mono"><strong>${escapeHtml(it.skill_id)}</strong></span> · scope=${escapeHtml(it.scope || "personal")} · targets: <span class="mono">${escapeHtml(targets)}</span>${conflict}</li>`;
+      box.innerHTML = items.map((it) => {
+        const name = String(it.skill_id || "");
+        const initial = (name.replace(/[^A-Za-z0-9一-龥]/g, "")[0] || "L").toUpperCase();
+        const targets = Array.isArray(it.targets) ? it.targets : [];
+        const icons = targets.map((t) => {
+          const tip = `目标工具：${pvToolLabel(t)}`;
+          return `<span class="skill-tool-presence tool-icon-button declared" title="${escapeHtml(tip)}" role="img" aria-label="${escapeHtml(tip)}">${toolIconSvg(t)}<span class="tool-icon-state" aria-hidden="true">↗</span></span>`;
+        }).join("");
+        const scopeCls = it.scope === "project" ? "scope-project" : (it.scope === "global" ? "scope-global" : "scope-device");
+        const scopeLabel = it.scope === "project" ? "private · 项目级" : (it.scope === "global" ? "public · 全局" : "个人私有 · 仅本机");
+        const statusHtml = it.canonical_conflict
+          ? '<span class="skill-publication-state retired">与云端正本同名冲突</span>'
+          : '<span class="skill-publication-state personal">本机第二正本 · 暂不上云</span>';
+        return `<article class="skill-inventory-row pv-skill-row">
+          <span class="skill-inventory-row-icon" aria-hidden="true">${escapeHtml(initial)}</span>
+          <div class="skill-inventory-row-main">
+            <div class="skill-row-title"><strong class="skill-inventory-name">${escapeHtml(name)}</strong></div>
+            <div class="pv-skill-badges"><span class="skill-location-badge">scope=${escapeHtml(it.scope || "personal")}</span><span class="skill-location-badge">targets: ${escapeHtml(targets.length ? targets.join(", ") : "未声明")}</span></div>
+          </div>
+          <div class="skill-row-status">
+            <span class="skill-row-scope ${scopeCls}">${scopeLabel}</span>
+            <div class="skill-row-publication">${statusHtml}</div>
+          </div>
+          <div class="skill-tool-coverage"><div class="skill-tool-coverage-group"><small>声明扇出 <b>${targets.length}</b></small><div class="tool-icon-grid">${icons || '<span class="skill-location-unreported">未声明 targets</span>'}</div></div></div>
+        </article>`;
       }).join("");
-      box.innerHTML = `<strong>本机第二正本 local-only/（暂不上云 · 共 ${items.length} 个）</strong><div class="pv-meta-note mono">${escapeHtml(root)}</div><ul style="margin:6px 0 0 18px;padding:0;font-size:12.5px;">${rows}</ul>`;
     }
 
     let selectedProjectId = "";
 
     function selectProjectPill(projectId) {
       selectedProjectId = projectId;
-      document.querySelectorAll("#project-vis-pills .pv-project-pill").forEach((btn) => {
+      activeProjectToolFilter = "all";
+      document.querySelectorAll("#project-vis-pills .skill-dimension-option").forEach((btn) => {
         const active = btn.dataset.projectId === projectId;
         btn.classList.toggle("active", active);
         btn.setAttribute("aria-selected", active ? "true" : "false");
@@ -15116,19 +15242,19 @@ DASHBOARD_HTML = r"""<!doctype html>
       const loCount = Array.isArray(pv.local_only_skills) ? pv.local_only_skills.length : 0;
       const sidebarCount = $("sidebar-projects-count");
       if (sidebarCount) sidebarCount.textContent = String(projects.length);
-      $("project-vis-summary").textContent = `已登记 ${projects.length} 个项目（受管 ${pv.managed_count ?? 0} / 观察 ${pv.observed_count ?? 0}）· 本机 local-only ${loCount} 个 · 只读查看每个项目实际可用的项目专属与继承全局 skill。`;
+      $("project-vis-summary").textContent = `已登记 ${projects.length} 个项目（受管 ${pv.managed_count ?? 0} / 观察 ${pv.observed_count ?? 0}）· 本机 local-only ${loCount} 个 · 只读查看每个项目实际可用的项目专属与继承全局 Skill。`;
       if (!selectedProjectId || !projects.some((p) => p.project_id === selectedProjectId)) {
         selectedProjectId = projects.length ? projects[0].project_id : "";
       }
       const pills = $("project-vis-pills");
       if (pills) {
         pills.innerHTML = projects.map((p) => {
-          const tag = p.mode === "observe" ? "观察" : "受管";
+          const tag = p.mode === "observe" ? "只读观察" : "受管";
           const cnt = (p.summary && p.summary.project_skill_count) || 0;
           const active = !(activeProjectReport && activeProjectReport.mode === "ad-hoc") && p.project_id === selectedProjectId;
-          return `<button type="button" class="pv-project-pill${active ? " active" : ""}" role="tab" aria-selected="${active ? "true" : "false"}" data-project-id="${escapeHtml(p.project_id)}">${escapeHtml(p.project_id)}<span class="pv-pill-tag">${escapeHtml(tag)} · ${escapeHtml(String(cnt))}</span></button>`;
-        }).join("") || '<span class="pv-meta-note">暂无已登记项目</span>';
-        pills.querySelectorAll(".pv-project-pill").forEach((btn) => {
+          return `<button type="button" class="skill-dimension-option${active ? " active" : ""}" role="tab" aria-selected="${active ? "true" : "false"}" data-project-id="${escapeHtml(p.project_id)}"><span><strong>${escapeHtml(p.project_id)}</strong><small>${escapeHtml(tag)}</small></span><b>${escapeHtml(String(cnt))}</b></button>`;
+        }).join("") || '<span class="skill-location-unreported">暂无已登记项目</span>';
+        pills.querySelectorAll(".skill-dimension-option").forEach((btn) => {
           btn.addEventListener("click", () => selectProjectPill(btn.dataset.projectId));
         });
       }
@@ -15156,7 +15282,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         return;
       }
       if (data.mode === "ad-hoc") {
-        document.querySelectorAll("#project-vis-pills .pv-project-pill").forEach((btn) => {
+        document.querySelectorAll("#project-vis-pills .skill-dimension-option").forEach((btn) => {
           btn.classList.remove("active");
           btn.setAttribute("aria-selected", "false");
         });
