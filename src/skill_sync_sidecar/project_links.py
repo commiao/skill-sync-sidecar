@@ -10,7 +10,13 @@ import tempfile
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
-from .config import ConfigError, configured_local_root, configured_remote_snapshot, sidecar_state_dir
+from .config import (
+    ConfigError,
+    configured_local_only_root,
+    configured_local_root,
+    configured_remote_snapshot,
+    sidecar_state_dir,
+)
 from .diff import load_index
 from .fanout import configured_tools, tool_lock
 from .project_tools import PROJECT_TOOL_DIRS
@@ -43,15 +49,39 @@ def _git(root, *args, data=None):
     return proc.stdout
 
 
-def _project(path):
+def _project(path, *, allow_non_git=False):
     root = Path(path).expanduser()
     _require(root.is_absolute() and root.resolve() == root and root not in (Path.home(), Path("/")),
              "expected the absolute physical path of a project checkout")
+    _require(root.is_dir(), f"project directory does not exist: {root}")
     git = root / ".git"
+    if allow_non_git and not git.exists():
+        return root
     _require(git.is_dir() and not git.is_symlink(), "a primary Git checkout is required")
     _require(Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel").rstrip(b"\n"))) == root,
              "unexpected project root")
     return root
+
+
+def _is_primary_git(root: Path) -> bool:
+    git = root / ".git"
+    return git.is_dir() and not git.is_symlink()
+
+
+def _normalize_extra_dirs(root: Path, extra_dirs) -> list[str]:
+    cleaned: list[str] = []
+    for raw in extra_dirs or ():
+        value = str(raw).strip().strip("/")
+        _require(bool(value) and not Path(value).is_absolute(), f"invalid extra dir: {raw!r}")
+        _require(".." not in Path(value).parts, f"extra dir escapes project root: {raw!r}")
+        candidate = (root / value).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            raise ConfigError(f"extra dir escapes project root: {raw!r}")
+        if value not in cleaned:
+            cleaned.append(value)
+    return sorted(cleaned)
 
 
 def _file(path):
@@ -178,15 +208,61 @@ def _empty_dir(path):
         path.rmdir()
 
 
-def _apply(root, canonical, actions, exclude, registry, wanted):
-    path, before, after = exclude
+def _local_only_candidates(local_only_root, project_id, root):
+    """Discover project-scoped skills stored in local-only/ (never uploaded to central index)."""
+    if local_only_root is None or not local_only_root.is_dir():
+        return {}
+    found = {}
+    for entry in sorted(local_only_root.iterdir()):
+        if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+            continue
+        if any(p.is_symlink() for p in entry.rglob("*")):
+            continue
+        manifest = entry / "manifest.json"
+        if not manifest.is_file() or not (entry / "SKILL.md").is_file():
+            continue
+        try:
+            m = json.loads(manifest.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(m, dict) or m.get("scope") != "project":
+            continue
+        if m.get("skill_id") != entry.name or not _active(m):
+            continue
+        project = m.get("project")
+        declared_id = (
+            project.get("id") if isinstance(project, dict)
+            else (project if isinstance(project, str) else m.get("project_id"))
+        )
+        if declared_id != project_id:
+            continue
+        if m.get("project_id", project_id) != project_id:
+            continue
+        declared_paths = [m.get("project_path")]
+        if isinstance(project, dict):
+            declared_paths.append(project.get("path"))
+        if any(p and Path(p).expanduser().resolve() != root for p in declared_paths):
+            continue
+        targets = m.get("targets", [])
+        if not isinstance(targets, list):
+            continue
+        skill = scan_skill("local-only", entry, entry / "SKILL.md")
+        if skill.risk_level == "error":
+            continue
+        found[entry.name] = (entry, set(targets))
+    return found
+
+
+def _apply(root, pairs, actions, exclude, registry, wanted, *, use_git=True):
     with ExitStack() as undo:
-        if before != after:
-            _write(path, before, after)
-            undo.callback(_write, path, after, before)
+        if exclude is not None:
+            path, before, after = exclude
+            if before != after:
+                _write(path, before, after)
+                undo.callback(_write, path, after, before)
         for rel, action in actions.items():
             entry = root / rel
-            source = canonical / entry.name
+            source = pairs[rel]
             _require(entry.parent.resolve() == entry.parent, f"redirected project directory: {entry}")
             if action == "link":
                 for parent in (entry.parent.parent, entry.parent):
@@ -199,23 +275,69 @@ def _apply(root, canonical, actions, exclude, registry, wanted):
                 _unlink(entry, source)
                 undo.callback(entry.symlink_to, source, True)
         if wanted:
-            paths = [p.encode() for p in sorted(wanted)]
-            ignored = _git(root, "check-ignore", "-z", "--stdin", data=b"\0".join(paths) + b"\0")
-            _require(set(ignored.split(b"\0")[:-1]) == set(paths), "Git did not ignore all managed links")
+            if use_git:
+                paths = [p.encode() for p in sorted(wanted)]
+                ignored = _git(root, "check-ignore", "-z", "--stdin", data=b"\0".join(paths) + b"\0")
+                _require(set(ignored.split(b"\0")[:-1]) == set(paths), "Git did not ignore all managed links")
             for rel in wanted:
                 link = root / rel
-                _require(link.is_symlink() and link.resolve(strict=True) == canonical / link.name,
+                _require(link.is_symlink() and link.resolve(strict=True) == pairs[rel],
                          f"link verification failed: {link}")
         if registry[1] != registry[2]:
             _write(*registry)
         undo.pop_all()
 
 
+def _observe_project(project_id, *, root=None, tools=(), extra_dirs=(), yes=False, remove=False,
+                     saved=None, raw=None, registry=None, canonical=None):
+    """Enroll, inspect, or remove a read-only observed project without touching its files."""
+    if remove:
+        _require(bool(saved), "expected an existing project binding to remove")
+        spec = saved["binding"]
+        if yes:
+            _write(registry, raw, None)
+        return {"binding": spec, "dry_run": not yes, "remove": True, "actions": {},
+                "summary": {"removed_observe": 1}}
+    if root is not None:
+        resolved_root = _project(root, allow_non_git=True)
+        norm_tools = sorted(set(tools) if tools else PROJECT_TOOL_DIRS.keys())
+        _require(set(norm_tools) <= PROJECT_TOOL_DIRS.keys(), "unsupported project tool")
+        norm_extra = _normalize_extra_dirs(resolved_root, extra_dirs)
+        spec = dict(
+            root=str(resolved_root),
+            project_id=project_id,
+            canonical=str(canonical),
+            mode="observe",
+            skills=[],
+            tools=norm_tools,
+            extra_dirs=norm_extra,
+        )
+        if saved:
+            _require(saved["binding"].get("mode") == "observe",
+                     "remove the previous managed binding before switching to observe mode")
+            _require(saved["binding"]["root"] == spec["root"],
+                     "remove the previous binding before changing project root")
+    else:
+        _require(bool(saved), "expected an existing binding without overrides")
+        spec = dict(saved["binding"])
+        resolved_root = _project(spec["root"], allow_non_git=True)
+        if extra_dirs:
+            spec["extra_dirs"] = _normalize_extra_dirs(resolved_root, extra_dirs)
+    updated = {"binding": spec, "links": []}
+    contents = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode()
+    if yes and raw != contents:
+        _write(registry, raw, contents)
+    return {"binding": spec, "dry_run": not yes, "remove": False, "actions": {},
+            "summary": {"observed": 1}}
+
+
 def project_links(project_id, *, root=None, skills=(), tools=(), yes=False, remove=False, state=None,
-                  discover=False, freeze=False, snapshot=None):
+                  discover=False, freeze=False, snapshot=None, observe=False, extra_dirs=(),
+                  allow_non_git=False, local_only_root=None):
     """Enroll a checkout, reconcile a prior enrollment or undo it."""
-    _require(sum(map(bool, (discover, freeze, remove))) <= 1, "conflicting project actions")
+    _require(sum(map(bool, (discover, freeze, remove, observe))) <= 1, "conflicting project actions")
     _require(not (discover and skills), "discovery does not accept a skill allowlist")
+    _require(not (observe and skills), "observe mode does not accept a skill allowlist")
     project_id = _identifier(project_id)
     registry = _registry(state) / (project_id + ".json")
     with tool_lock("project-links", state) if yes else nullcontext():
@@ -224,15 +346,48 @@ def project_links(project_id, *, root=None, skills=(), tools=(), yes=False, remo
         _require(raw is None or (isinstance(saved, dict) and isinstance(saved.get("binding"), dict)
                                  and isinstance(saved.get("links"), list)), "invalid project link ledger")
         canonical = configured_local_root().expanduser().resolve()
+        if local_only_root is not None:
+            lo_root = Path(local_only_root).expanduser()
+        elif state is not None:
+            lo_root = Path(state) / "local-only"
+        else:
+            lo_root = configured_local_only_root()
+        lo_resolved = lo_root.resolve() if lo_root.is_dir() else None
+
+        is_saved_observe = bool(saved and saved["binding"].get("mode") == "observe")
+        if observe or (is_saved_observe and root is None):
+            _require(not (is_saved_observe and (discover or freeze)),
+                     "remove the observe binding before switching to managed mode")
+            return _observe_project(
+                project_id,
+                root=root,
+                tools=tools,
+                extra_dirs=extra_dirs,
+                yes=yes,
+                remove=remove,
+                saved=saved,
+                raw=raw,
+                registry=registry,
+                canonical=canonical,
+            )
+
         if root is not None:
             _require((skills or discover) and tools and not remove and not freeze,
                      "binding requires tools and either discovery or skills")
             spec = dict(root=str(Path(root).expanduser()), project_id=project_id, canonical=str(canonical),
                         skills=sorted(set(skills)), tools=sorted(set(tools)))
+            if allow_non_git:
+                spec["allow_non_git"] = True
+            if extra_dirs:
+                spec["extra_dirs"] = _normalize_extra_dirs(_project(spec["root"], allow_non_git=allow_non_git),
+                                                           extra_dirs)
             if saved and discover:
-                _require(all(saved["binding"][k] == spec[k] for k in ("root", "canonical", "project_id", "tools")),
+                _require(all(saved["binding"].get(k) == spec.get(k)
+                             for k in ("root", "canonical", "project_id", "tools")),
                          "remove the previous binding before changing it")
                 spec = saved["binding"]
+                if allow_non_git:
+                    spec["allow_non_git"] = True
             else:
                 _require(not saved or saved["binding"] == spec, "remove the previous binding before changing it")
         else:
@@ -242,12 +397,17 @@ def project_links(project_id, *, root=None, skills=(), tools=(), yes=False, remo
             spec["discover"] = True
         if freeze:
             _require(spec.pop("discover", False) is True, "expected a discovery binding")
-        root = _project(spec["root"])
+        non_git_allowed = bool(allow_non_git or spec.get("allow_non_git"))
+        root = _project(spec["root"], allow_non_git=non_git_allowed)
+        use_git = _is_primary_git(root)
         _require(spec["project_id"] == project_id and spec["canonical"] == str(canonical),
                  "binding identity or canonical root changed")
         _require(root != canonical and root not in canonical.parents and canonical not in root.parents,
                  "canonical and project roots must be separate")
-        _require(remove or canonical.is_dir(), "canonical store unavailable")
+        if lo_resolved is not None:
+            _require(root != lo_resolved and root not in lo_resolved.parents and lo_resolved not in root.parents,
+                     "local-only and project roots must be separate")
+        _require(remove or canonical.is_dir() or lo_resolved is not None, "canonical store unavailable")
         _require(set(spec["tools"]) <= PROJECT_TOOL_DIRS.keys(), "unsupported project tool")
         enabled = set() if remove else {
             t.tool_id for t in configured_tools() if t.mode == "link" and t.root.is_dir()
@@ -260,20 +420,43 @@ def project_links(project_id, *, root=None, skills=(), tools=(), yes=False, remo
         prior = set(spec["skills"])
         automatic = spec.get("discover") is True
         published = _published(snapshot, project_id, root) if automatic and not remove else {}
-        candidates = set(published) if automatic else prior
+        lo_candidates = _local_only_candidates(lo_resolved, project_id, root) if not remove else {}
+        # Fail closed on ambiguous skill_id present in both canonical and local-only.
+        if canonical.is_dir() and lo_candidates:
+            overlap = sorted(name for name in lo_candidates if os.path.lexists(canonical / name))
+            _require(not overlap, f"skill exists in both canonical and local-only: {', '.join(overlap)}")
+        candidates = (set(published) | set(lo_candidates)) if automatic else prior
+        saved_sources = saved.get("link_sources") if isinstance(saved.get("link_sources"), dict) else {}
         pairs = {}
         wanted = set()
         selected = set()
         for name in sorted(prior | candidates):
-            source = canonical / _identifier(name)
+            ident = _identifier(name)
+            canon_source = canonical / ident
+            lo_entry = lo_candidates.get(ident)
             targets = set()
-            if not remove and name in candidates:
-                targets = _eligible(source, project_id, root, published.get(name))
+            source = canon_source
+            if not remove and ident in candidates:
+                if lo_entry is not None:
+                    source, targets = lo_entry
+                else:
+                    targets = _eligible(canon_source, project_id, root, published.get(ident))
+            elif lo_resolved is not None and not canon_source.exists():
+                saved_hint = next((saved_sources.get(PROJECT_TOOL_DIRS[t] + "/" + ident)
+                                   for t in spec["tools"]
+                                   if (PROJECT_TOOL_DIRS[t] + "/" + ident) in saved_sources), None)
+                if saved_hint:
+                    source = Path(saved_hint)
+                elif (lo_resolved / ident).exists():
+                    source = lo_resolved / ident
             for tool in spec["tools"]:
-                rel = PROJECT_TOOL_DIRS[tool] + "/" + name
-                pairs[rel] = source
+                rel = PROJECT_TOOL_DIRS[tool] + "/" + ident
+                if rel in saved_sources and (remove or ident not in candidates):
+                    pairs[rel] = Path(saved_sources[rel])
+                else:
+                    pairs[rel] = source
                 if tool in enabled and tool in targets:
-                    selected.add(name)
+                    selected.add(ident)
                     wanted.add(rel)
         previous = set(saved.get("links", []))
         _require(previous <= pairs.keys(), "inconsistent project link ledger")
@@ -281,34 +464,44 @@ def project_links(project_id, *, root=None, skills=(), tools=(), yes=False, remo
             spec["skills"] = sorted(selected)
         if not saved and not automatic:
             _require(wanted == pairs.keys(), "each selected package must match the project and all tools")
-        folders = sorted({p.split("/")[0] for p in previous | wanted})
-        tracked = _git(root, "ls-files", "-z", "--", *folders) if folders else b""
-        tracked = set(os.fsdecode(tracked).split("\0"))
+        tracked = set()
+        if use_git:
+            folders = sorted({p.split("/")[0] for p in previous | wanted})
+            tracked_raw = _git(root, "ls-files", "-z", "--", *folders) if folders else b""
+            tracked = set(os.fsdecode(tracked_raw).split("\0"))
         actions = {}
         for rel in sorted(previous | wanted):
             entry = root / rel
             _require(entry.parent.resolve() == entry.parent, f"redirected project directory: {entry}")
-            _require(not any(p == rel or p.startswith(rel + "/") or rel.startswith(p + "/")
-                             for p in tracked if p), f"tracked project path: {rel}")
+            if use_git:
+                _require(not any(p == rel or p.startswith(rel + "/") or rel.startswith(p + "/")
+                                 for p in tracked if p), f"tracked project path: {rel}")
             if os.path.lexists(entry):
                 _require(rel in previous and entry.is_symlink() and os.readlink(entry) == str(pairs[rel]),
                          f"unmanaged or changed entry: {entry}")
                 actions[rel] = "ok" if rel in wanted else "retire"
             else:
                 actions[rel] = "link" if rel in wanted else "absent"
-        exclude = _exclusions(root, project_id, previous, wanted)
+        exclude = _exclusions(root, project_id, previous, wanted) if use_git else None
         updated = {"binding": spec, "links": sorted(wanted)}
-        updated["created_exclude"] = saved.get("created_exclude", exclude[1] is None)
-        if not wanted and not exclude[2] and updated["created_exclude"]:
-            exclude = (*exclude[:2], None)
+        non_canonical_sources = {
+            rel: str(pairs[rel]) for rel in sorted(wanted)
+            if pairs[rel] != canonical / Path(rel).name
+        }
+        if non_canonical_sources:
+            updated["link_sources"] = non_canonical_sources
+        if exclude is not None:
+            updated["created_exclude"] = saved.get("created_exclude", exclude[1] is None)
+            if not wanted and not exclude[2] and updated["created_exclude"]:
+                exclude = (*exclude[:2], None)
         contents = None if remove else (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode()
         if yes:
-            _apply(root, canonical, actions, exclude, (registry, raw, contents), wanted)
+            _apply(root, pairs, actions, exclude, (registry, raw, contents), wanted, use_git=use_git)
         return {"binding": spec, "dry_run": not yes, "remove": remove, "actions": actions,
                 "summary": {a: list(actions.values()).count(a) for a in sorted(set(actions.values()))}}
 
 
-def reconcile_projects(canonical, *, state=None, yes=False, snapshot=None):
+def reconcile_projects(canonical, *, state=None, yes=False, snapshot=None, local_only_root=None):
     """Run on the existing fanout schedule, isolated from global distribution."""
     registry = _registry(state)
     if not registry.is_dir() or canonical.resolve() != configured_local_root().expanduser().resolve():
@@ -316,36 +509,88 @@ def reconcile_projects(canonical, *, state=None, yes=False, snapshot=None):
     results = {}
     for path in sorted(registry.glob("*.json")):
         try:
-            results[path.stem] = project_links(path.stem, state=state, yes=yes, snapshot=snapshot)["summary"]
+            raw = _file(path)
+            saved = json.loads(raw) if raw is not None else {}
+            if isinstance(saved, dict) and isinstance(saved.get("binding"), dict) and saved["binding"].get("mode") == "observe":
+                results[path.stem] = {"observed": 1}
+                continue
+            results[path.stem] = project_links(
+                path.stem, state=state, yes=yes, snapshot=snapshot, local_only_root=local_only_root
+            )["summary"]
         except Exception as exc:
             results[path.stem] = {"error": str(exc)}
     return results
 
 
-def bound_roots(canonical, *, state=None):
+def list_registered_projects(*, state=None):
+    """Return metadata for all enrolled projects (managed + observe)."""
+    registry = _registry(state)
+    if not registry.is_dir():
+        return []
+    projects = []
+    for path in sorted(registry.glob("*.json")):
+        try:
+            raw = _file(path)
+            record = json.loads(raw) if raw is not None else {}
+            spec = record.get("binding")
+            if not isinstance(spec, dict) or not isinstance(spec.get("root"), str):
+                continue
+            projects.append({
+                "project_id": str(spec.get("project_id") or path.stem),
+                "root": str(spec["root"]),
+                "mode": str(spec.get("mode") or "managed"),
+                "discover": bool(spec.get("discover")),
+                "allow_non_git": bool(spec.get("allow_non_git")),
+                "tools": list(spec.get("tools") or []),
+                "skills": list(spec.get("skills") or []),
+                "extra_dirs": list(spec.get("extra_dirs") or []),
+                "links": list(record.get("links") or []),
+                "link_sources": dict(record.get("link_sources") or {}),
+                "ledger_path": str(path),
+            })
+        except (ConfigError, KeyError, TypeError, ValueError, OSError):
+            continue
+    return projects
+
+
+def bound_roots(canonical, *, state=None, local_only_root=None):
     """Only report enrolled tool roots with an actual managed entry."""
     registry = _registry(state)
     if not registry.is_dir():
         return
+    lo_root = (local_only_root if local_only_root is not None
+               else configured_local_only_root(state_dir=state)).expanduser()
+    lo_resolved = lo_root.resolve() if lo_root.is_dir() else None
+    canon_resolved = canonical.resolve()
     for path in sorted(registry.glob("*.json")):
         try:
             record = json.loads(_file(path))
             spec = record["binding"]
-            if spec["canonical"] != str(canonical.resolve()):
+            if spec.get("mode") == "observe":
+                continue
+            if spec["canonical"] != str(canon_resolved):
                 continue
             root = Path(spec["root"])
-            if (not root.is_absolute() or root.resolve() != root or root in (Path.home(), Path("/"))
-                    or not (root / ".git").is_dir() or (root / ".git").is_symlink()):
+            allow_non_git = bool(spec.get("allow_non_git"))
+            if not root.is_absolute() or root.resolve() != root or root in (Path.home(), Path("/")):
                 continue
+            if not allow_non_git and (not (root / ".git").is_dir() or (root / ".git").is_symlink()):
+                continue
+            link_sources = record.get("link_sources") if isinstance(record.get("link_sources"), dict) else {}
             for tool in spec["tools"]:
                 folder = root / PROJECT_TOOL_DIRS[tool]
                 if folder.resolve() != folder:
                     continue
                 for name in spec["skills"]:
                     entry = folder / _identifier(name)
-                    if (str(entry.relative_to(root)) in record["links"] and entry.is_symlink()
-                            and os.readlink(entry) == str(canonical.resolve() / name)
-                            and entry.resolve() == canonical.resolve() / name
+                    rel = str(entry.relative_to(root))
+                    expected_sources = [canon_resolved / name]
+                    if lo_resolved is not None:
+                        expected_sources.append(lo_resolved / name)
+                    if rel in link_sources:
+                        expected_sources.append(Path(link_sources[rel]))
+                    if (rel in record["links"] and entry.is_symlink()
+                            and any(os.readlink(entry) == str(src) and entry.resolve() == src for src in expected_sources)
                             and (entry / "SKILL.md").is_file()):
                         yield tool, folder
                         break

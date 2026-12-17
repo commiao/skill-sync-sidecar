@@ -633,6 +633,7 @@ class FanoutScheduler:
         protect: bool = True,
         state_dir: Optional[Path] = None,
         snapshot: Optional[Path] = None,
+        local_only_root: Optional[Path] = None,
         runner=None,
         planner=None,
         clock=time.monotonic,
@@ -643,12 +644,23 @@ class FanoutScheduler:
         self.protect = protect
         self.state_dir = state_dir
         self.snapshot = snapshot
+        self.local_only_root = local_only_root.expanduser() if local_only_root is not None else None
         self.runner = runner or run_fanout
         self.planner = planner or build_fanout_plan
         self.clock = clock
         self.last_fingerprint: Optional[str] = None
         self.last_at: Optional[float] = None
         self.last_failed = False
+
+    def _effective_local_only_root(self) -> Optional[Path]:
+        if self.local_only_root is not None:
+            return self.local_only_root
+        if self.state_dir is not None:
+            return self.state_dir / "local-only"
+        from .config import configured_local_only_root, configured_local_root
+        if self.canonical.resolve() != configured_local_root().expanduser().resolve():
+            return None
+        return configured_local_only_root()
 
     def _due(self, fingerprint: str) -> Optional[str]:
         if self.last_at is None:
@@ -664,6 +676,11 @@ class FanoutScheduler:
     def maybe_run(self, *, published_index: Optional[dict] = None) -> Dict[str, object]:
         try:
             fingerprint = canonical_fingerprint(self.canonical)
+            lo_root = self._effective_local_only_root()
+            from .local_only import local_only_fingerprint, run_local_only_fanout
+            lo_fp = local_only_fingerprint(lo_root) if lo_root is not None else ""
+            if lo_fp:
+                fingerprint += ":" + lo_fp
             # A central withdrawal need not change the local package.
             # Fingerprint and reconcile the same publication, for this pass only.
             snapshot = self.snapshot
@@ -699,9 +716,34 @@ class FanoutScheduler:
                     "conflicts": sum(len(t.get("conflicts", [])) for t in record["tools"]),
                     "record_path": record["record_path"],
                 }
+            if lo_root is not None and lo_root.is_dir():
+                lo_res = run_local_only_fanout(
+                    lo_root,
+                    canonical_root=self.canonical,
+                    yes=self.yes,
+                    state_dir=self.state_dir,
+                )
+                lo_failed = sum(len(t.get("failed", [])) for t in lo_res.get("tools", []))
+                lo_changes = sum(
+                    count
+                    for t in lo_res.get("tools", [])
+                    for act, count in t.get("summary", {}).items()
+                    if act not in NOOP_ACTIONS
+                )
+                if lo_res.get("skills") or lo_changes or lo_res.get("canonical_conflicts"):
+                    result["local_only"] = {
+                        "skills": lo_res.get("skills", 0),
+                        "executed": sum(len(t.get("executed", [])) for t in lo_res.get("tools", [])),
+                        "changes": lo_changes,
+                        "failed": lo_failed,
+                        "canonical_conflicts": lo_res.get("canonical_conflicts", []),
+                    }
+                    failed += lo_failed
+                    if lo_failed:
+                        result["failed"] = failed
             from .project_links import reconcile_projects
             projects = reconcile_projects(self.canonical, state=self.state_dir, yes=self.yes,
-                                          snapshot=snapshot)
+                                          snapshot=snapshot, local_only_root=lo_root)
             if projects:
                 result["projects"] = projects
                 failed += sum("error" in report for report in projects.values())
