@@ -2678,6 +2678,148 @@ const tick=()=>new Promise(setImmediate),event={preventDefault(){}};
             self.assertEqual(summary["installed_by_device_tool"]["mac"]["codex"], 1)
             self.assertEqual(summary["installed_by_device_tool"]["win"]["codex"], 1)
 
+    def test_dashboard_summary_and_overview_strip_redundant_tool_skill_items(self):
+        heavy_skill_items = [
+            {
+                "skill_id": f"demo-{idx}",
+                "name": f"Demo {idx}",
+                "description": "x" * 400,
+                "scope": "global",
+            }
+            for idx in range(10)
+        ]
+        raw_status = {
+            "ok": True,
+            "health": "green",
+            "service_health": "green",
+            "remote_snapshot": {"ok": True, "snapshot_id": "snap-1", "total": 10},
+            "dashboard": {
+                "health": "green",
+                "blocked": 0,
+                "tools": [
+                    {
+                        "id": "codex",
+                        "name": "Codex",
+                        "state": "detected",
+                        "skills": 10,
+                        "skill_items": heavy_skill_items,
+                    }
+                ],
+                "device_tools": [
+                    {
+                        "device_id": "mac",
+                        "device_name": "Mac",
+                        "reported": True,
+                        "tools": [
+                            {
+                                "id": "codex",
+                                "name": "Codex",
+                                "state": "detected",
+                                "skills": 10,
+                                "skill_items": heavy_skill_items,
+                            }
+                        ],
+                    }
+                ],
+                "local_workspace": {
+                    "scope": "local",
+                    "device_id": "mac",
+                    "tools": [
+                        {
+                            "id": "codex",
+                            "name": "Codex",
+                            "state": "detected",
+                            "skills": 10,
+                            "skill_items": heavy_skill_items,
+                        }
+                    ],
+                },
+                "skill_inventory": {
+                    "total": 1,
+                    "published": 1,
+                    "items": [{"skill_id": "demo-0", "central": {"state": "published"}, "installations": []}],
+                },
+            },
+        }
+
+        summary = build_dashboard_summary(raw_status)
+        self.assertNotIn("skill_items", summary["dashboard"]["tools"][0])
+        self.assertNotIn("skill_items", summary["dashboard"]["device_tools"][0]["tools"][0])
+        self.assertNotIn("skill_items", summary["dashboard"]["local_workspace"]["tools"][0])
+        self.assertEqual(summary["dashboard"]["tools"][0]["skills"], 10)
+        self.assertEqual(summary["dashboard"]["skill_inventory"]["items"][0]["skill_id"], "demo-0")
+        # Original full status object must remain untouched for /api/status callers.
+        self.assertEqual(len(raw_status["dashboard"]["tools"][0]["skill_items"]), 10)
+
+        overview = build_dashboard_overview(raw_status)
+        self.assertNotIn("skill_items", overview["dashboard"]["tools"][0])
+        self.assertNotIn("skill_items", overview["dashboard"]["device_tools"][0]["tools"][0])
+
+    def test_dashboard_http_gzip_negotiation(self):
+        import gzip
+        import threading
+        from http.server import ThreadingHTTPServer
+        from urllib.request import Request, urlopen
+        from skill_sync_sidecar.dashboard import _handler_factory
+
+        big_items = [
+            {"skill_id": f"skill-{idx}", "description": "repeated payload text " * 20, "installations": []}
+            for idx in range(30)
+        ]
+        handler = _handler_factory(
+            lambda: {
+                "ok": True,
+                "health": "green",
+                "dashboard": {
+                    "health": "green",
+                    "tools": [],
+                    "device_tools": [],
+                    "local_workspace": {},
+                    "skill_inventory": {"total": len(big_items), "items": big_items},
+                },
+            }
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            # 1. /api/summary with Accept-Encoding: gzip returns valid gzip and shrinks payload
+            req_gz = Request(base + "/api/summary", headers={"Accept-Encoding": "gzip, deflate"})
+            with urlopen(req_gz, timeout=5) as resp:
+                self.assertEqual(resp.headers.get("Content-Encoding"), "gzip")
+                self.assertIn("Accept-Encoding", resp.headers.get("Vary", ""))
+                gz_bytes = resp.read()
+            decoded = json.loads(gzip.decompress(gz_bytes).decode("utf-8"))
+            self.assertEqual(decoded["dashboard"]["skill_inventory"]["total"], 30)
+
+            # 2. /api/summary with Accept-Encoding: identity or gzip;q=0 returns uncompressed JSON
+            req_plain = Request(base + "/api/summary", headers={"Accept-Encoding": "gzip;q=0, identity"})
+            with urlopen(req_plain, timeout=5) as resp:
+                self.assertIsNone(resp.headers.get("Content-Encoding"))
+                self.assertIn("Accept-Encoding", resp.headers.get("Vary", ""))
+                plain_bytes = resp.read()
+            self.assertLess(len(gz_bytes), len(plain_bytes))
+            self.assertEqual(json.loads(plain_bytes.decode("utf-8"))["dashboard"]["skill_inventory"]["total"], 30)
+
+            # 3. Root HTML page supports gzip negotiation too
+            req_html = Request(base + "/", headers={"Accept-Encoding": "gzip"})
+            with urlopen(req_html, timeout=5) as resp:
+                self.assertEqual(resp.headers.get("Content-Encoding"), "gzip")
+                html_gz = resp.read()
+            self.assertIn("<!doctype html>", gzip.decompress(html_gz).decode("utf-8").lower())
+
+            # 4. Small /healthz payload stays uncompressed
+            req_health = Request(base + "/healthz", headers={"Accept-Encoding": "gzip"})
+            with urlopen(req_health, timeout=5) as resp:
+                self.assertIsNone(resp.headers.get("Content-Encoding"))
+                health_data = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(health_data["ok"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_gateway_status_adds_nas_deepseek_harness_as_distinct_device(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 import os
 import threading
@@ -457,6 +458,42 @@ def build_gateway_status(
     return status
 
 
+def _compact_tool_summary(tool: object) -> object:
+    if not isinstance(tool, dict):
+        return tool
+    return {key: value for key, value in tool.items() if key != "skill_items"}
+
+
+def _compact_tools_summary(tools: object) -> list:
+    if not isinstance(tools, list):
+        return []
+    return [_compact_tool_summary(tool) for tool in tools]
+
+
+def _compact_device_tools_summary(device_tools: object) -> list:
+    if not isinstance(device_tools, list):
+        return []
+    groups = []
+    for group in device_tools:
+        if not isinstance(group, dict):
+            groups.append(group)
+            continue
+        item = dict(group)
+        if isinstance(group.get("tools"), list):
+            item["tools"] = _compact_tools_summary(group["tools"])
+        groups.append(item)
+    return groups
+
+
+def _compact_local_workspace_summary(workspace: object) -> dict:
+    if not isinstance(workspace, dict):
+        return {}
+    compact = dict(workspace)
+    if isinstance(workspace.get("tools"), list):
+        compact["tools"] = _compact_tools_summary(workspace["tools"])
+    return compact
+
+
 def build_dashboard_summary(status: dict) -> dict:
     """Return the compact status shape used by the browser dashboard."""
     dashboard = status.get("dashboard") if isinstance(status.get("dashboard"), dict) else {}
@@ -529,9 +566,9 @@ def build_dashboard_summary(status: dict) -> dict:
             "blocked_items": dashboard.get("blocked_items", []),
             "devices": dashboard.get("devices", []),
             "planned_devices": dashboard.get("planned_devices", []),
-            "tools": dashboard.get("tools", []),
-            "device_tools": dashboard.get("device_tools", []),
-            "local_workspace": dashboard.get("local_workspace", {}),
+            "tools": _compact_tools_summary(dashboard.get("tools", [])),
+            "device_tools": _compact_device_tools_summary(dashboard.get("device_tools", [])),
+            "local_workspace": _compact_local_workspace_summary(dashboard.get("local_workspace", {})),
             "central_repository": dashboard.get("central_repository", {}),
             "device_map": dashboard.get("device_map", {}),
             "project_visibility": _compact_project_visibility(dashboard.get("project_visibility")),
@@ -581,7 +618,7 @@ def build_dashboard_overview(summary: dict) -> dict:
             "blocked_items": dashboard.get("blocked_items", []),
             "devices": dashboard.get("devices", []),
             "planned_devices": dashboard.get("planned_devices", []),
-            "tools": dashboard.get("tools", []),
+            "tools": _compact_tools_summary(dashboard.get("tools", [])),
             "device_tools": _compact_device_tools_overview(dashboard.get("device_tools")),
             "skill_inventory": {
                 "total": inventory.get("total"),
@@ -2300,6 +2337,43 @@ def _query_has_force_refresh(path: str) -> bool:
     return any(part in {"refresh=1", "refresh=true", "force=1", "force=true"} for part in query.split("&"))
 
 
+_GZIP_MIN_BYTES = 1024
+_DASHBOARD_HTML_CACHE: Tuple[Optional[str], bytes, bytes] = (None, b"", b"")
+
+
+def _accepts_gzip(header: Optional[str]) -> bool:
+    if not header:
+        return False
+    for part in header.split(","):
+        token = part.strip().lower()
+        if not token:
+            continue
+        encoding, *params = [seg.strip() for seg in token.split(";")]
+        if encoding not in {"gzip", "x-gzip"}:
+            continue
+        q = 1.0
+        for param in params:
+            if param.startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = 0.0
+        if q > 0.0:
+            return True
+    return False
+
+
+def _dashboard_html_payloads() -> Tuple[bytes, bytes]:
+    global _DASHBOARD_HTML_CACHE
+    cached_text, raw_bytes, gz_bytes = _DASHBOARD_HTML_CACHE
+    if cached_text is DASHBOARD_HTML:
+        return raw_bytes, gz_bytes
+    raw_bytes = DASHBOARD_HTML.encode("utf-8")
+    gz_bytes = gzip.compress(raw_bytes, compresslevel=6)
+    _DASHBOARD_HTML_CACHE = (DASHBOARD_HTML, raw_bytes, gz_bytes)
+    return raw_bytes, gz_bytes
+
+
 def _handler_factory(
     status_provider: Callable[[], dict],
     hub_import_preview_provider: Optional[Callable[[], dict]] = None,
@@ -2319,7 +2393,8 @@ def _handler_factory(
             parsed = urlparse(self.path)
             path = parsed.path
             if path in {"", "/"}:
-                self._send(200, "text/html; charset=utf-8", DASHBOARD_HTML.encode("utf-8"))
+                html_raw, html_gz = _dashboard_html_payloads()
+                self._send(200, "text/html; charset=utf-8", html_raw, precompressed_gzip=html_gz)
                 return
             if path == "/api/project-skills":
                 try:
@@ -2421,13 +2496,35 @@ def _handler_factory(
         def log_message(self, format: str, *args) -> None:  # noqa: A002 - stdlib hook signature
             return
 
-        def _send(self, status: int, content_type: str, body: bytes) -> None:
+        def _send(
+            self,
+            status: int,
+            content_type: str,
+            body: bytes,
+            *,
+            precompressed_gzip: Optional[bytes] = None,
+        ) -> None:
+            compressible = (
+                len(body) >= _GZIP_MIN_BYTES
+                and (content_type.startswith("text/") or content_type.startswith("application/json"))
+            )
+            encoded = body
+            use_gzip = False
+            if compressible and _accepts_gzip(self.headers.get("Accept-Encoding")):
+                candidate = precompressed_gzip if precompressed_gzip is not None else gzip.compress(body, compresslevel=6)
+                if len(candidate) < len(body):
+                    encoded = candidate
+                    use_gzip = True
             self.send_response(status)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
+            if compressible:
+                self.send_header("Vary", "Accept-Encoding")
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(encoded)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(encoded)
 
         def _drain_request_body(self) -> None:
             try:
@@ -14938,6 +15035,8 @@ DASHBOARD_HTML = r"""<!doctype html>
       `).join("");
     }
 
+    let summaryRefreshInFlight = false;
+
     async function refreshDashboardInterval() {
       if (pendingSkillPublications.size) {
         reconcileSkillPublications(null, null);
@@ -14948,13 +15047,14 @@ DASHBOARD_HTML = r"""<!doctype html>
       }
       if (currentDashboardTab === "skill-list") {
         refreshLocalWorkspace({ quiet: true });
-      } else {
+      } else if (!summaryRefreshInFlight) {
         refresh(false);
       }
     }
 
     async function refresh(force) {
       const request = ++latestSummaryRequest;
+      summaryRefreshInFlight = true;
       try {
         const endpoint = force ? `/api/summary?refresh=1&_=${Date.now()}` : `/api/summary?_=${Date.now()}`;
         const response = await fetch(endpoint, { cache: "no-store" });
@@ -14978,6 +15078,8 @@ DASHBOARD_HTML = r"""<!doctype html>
         $("error").title = error.message;
         $("error").style.display = "block";
         $("updated").textContent = "暂未更新";
+      } finally {
+        if (request === latestSummaryRequest) summaryRefreshInFlight = false;
       }
     }
 
