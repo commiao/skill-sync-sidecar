@@ -7237,7 +7237,8 @@ DASHBOARD_HTML = r"""<!doctype html>
           </fieldset>
           <fieldset class="skill-dimension" data-dimension="project">
             <legend>所属项目</legend>
-            <select id="skill-inventory-project-filter" aria-label="所属项目"><option value="all">全部项目</option></select>
+            <div id="skill-project-options" class="skill-dimension-options" role="group" aria-label="所属项目分类"></div>
+            <select id="skill-inventory-project-filter" aria-label="所属项目" hidden><option value="all">全部项目</option></select>
             <span id="skill-project-note" class="skill-project-note"></span>
           </fieldset>
           <fieldset class="skill-dimension" data-dimension="tool">
@@ -13246,14 +13247,17 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function skillProjects(item, location) {
-      if (effectiveSkillScope(item) !== "project") return [];
       const projects = new Map();
       const add = (value, fallbackPath) => {
         const data = value && typeof value === "object" ? value : {name: value};
         const path = String(data.path || fallbackPath || "").replace(/\\/g, "/").replace(/\/$/, "");
         const name = String(data.name || (path ? path.split("/").pop() : "") || data.id || "").trim();
         const id = String(data.id || path || name).trim();
-        if (id && name) projects.set(id, {id, name, path});
+        if (!id || !name) return;
+        const existing = projects.get(id);
+        if (!existing || (!existing.path && path)) {
+          projects.set(id, {id, name: name || (existing && existing.name) || id, path: path || (existing && existing.path) || ""});
+        }
       };
       skillManagementRecords(item, location).forEach((record) => {
         (Array.isArray(record.projects) ? record.projects : []).forEach((project) => add(project));
@@ -13262,7 +13266,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           add(project, record.project_path);
         }
       });
-      if (!projects.size) {
+      if (!projects.size && effectiveSkillScope(item) === "project") {
         skillManagementRecords(item, location).forEach((record) => {
           const path = String(record.path || "").replace(/\\/g, "/");
           const match = path.match(/^(.*?)(?:\/(?:\.claude|\.codex|\.cursor|\.agents))?\/skills\/[^/]+\/?$/);
@@ -13372,11 +13376,10 @@ DASHBOARD_HTML = r"""<!doctype html>
     }
 
     function selectSkillDimension(dimension, value) {
-      const ids = { central: "skill-inventory-central-filter", scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", ownership: "skill-inventory-ownership-filter", tool: "skill-inventory-tool-filter" };
+      const ids = { central: "skill-inventory-central-filter", scope: "skill-inventory-scope-filter", location: "skill-inventory-location-filter", ownership: "skill-inventory-ownership-filter", project: "skill-inventory-project-filter", tool: "skill-inventory-tool-filter" };
       const control = $(ids[dimension]);
       if (!control) return;
       control.value = value;
-      if (dimension === "scope" && value !== "project") $("skill-inventory-project-filter").value = "all";
       currentSkillInventoryQuick = "all";
       currentSkillInventoryTriage = "all";
       currentSkillsHubView = "all";
@@ -13406,14 +13409,52 @@ DASHBOARD_HTML = r"""<!doctype html>
         skillDimensionButton("central", value, label, "", count("central", value), filters.central)
       ).join("");
       const projectControl = $("skill-inventory-project-filter");
+      const projectOptionsEl = $("skill-project-options");
       const projectItems = items.filter((item) => skillInventoryPresence(item)[filters.location]);
       const projects = new Map();
-      projectItems.forEach((item) => skillProjects(item, filters.location).forEach((project) => projects.set(project.id,project)));
-      const options = [...projects.values()].sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      projectControl.innerHTML = '<option value="all">全部项目</option>' + options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${project.path ? " · " + escapeHtml(project.path) : ""} (${loaded ? filterSkillInventoryItems(items, {...filters, scope:"project", project:project.id}).length : "—"})</option>`).join("") + `<option value="unknown">项目待确认 (${loaded ? filterSkillInventoryItems(items, {...filters, scope:"project", project:"unknown"}).length : "—"})</option>`;
+      projectItems.forEach((item) => skillProjects(item, filters.location).forEach((project) => {
+        const existing = projects.get(project.id);
+        if (!existing || (!existing.path && project.path)) projects.set(project.id, project);
+      }));
+      const projectCount = (id) => loaded ? filterSkillInventoryItems(items, { ...filters, project: id }).length : "—";
+      const options = [...projects.values()].sort((a, b) => {
+        if (loaded) {
+          const diff = Number(projectCount(b.id)) - Number(projectCount(a.id));
+          if (diff) return diff;
+        }
+        return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+      });
+      const noneCount = loaded ? filterSkillInventoryItems(items, { ...filters, project: "none" }).length : "—";
+      const unknownCount = loaded ? filterSkillInventoryItems(items, { ...filters, project: "unknown" }).length : "—";
+      projectControl.innerHTML = '<option value="all">全部项目</option>'
+        + options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${project.path ? " · " + escapeHtml(project.path) : ""} (${projectCount(project.id)})</option>`).join("")
+        + `<option value="none">通用 / 未归属 (${noneCount})</option>`
+        + `<option value="unknown">项目待确认 (${unknownCount})</option>`;
       projectControl.value = filters.project || "all";
       if (!projectControl.value) projectControl.value = "all";
-      $("skill-project-note").textContent = loaded ? `${options.length} 个项目 · 选择项目后只显示项目私有 Skill` : "等待项目上报";
+      const selectedProject = projectControl.value;
+      if (projectOptionsEl) {
+        const primaryProjects = options.slice(0, 6);
+        const extraProjects = options.slice(6);
+        const projectBtn = (project) => skillDimensionButton("project", project.id, project.name, "", projectCount(project.id), selectedProject);
+        const extraHtml = extraProjects.length
+          ? `<details class="skill-more-tools"${extraProjects.some((project) => project.id === selectedProject) ? " open" : ""}><summary>更多项目 (${extraProjects.length})</summary><div>${extraProjects.map(projectBtn).join("")}</div></details>`
+          : "";
+        const noneHtml = (options.length || selectedProject === "none")
+          ? skillDimensionButton("project", "none", "未归属", "通用", noneCount, selectedProject)
+          : "";
+        const unknownHtml = ((loaded && Number(unknownCount) > 0) || selectedProject === "unknown")
+          ? skillDimensionButton("project", "unknown", "项目待确认", "", unknownCount, selectedProject)
+          : "";
+        projectOptionsEl.innerHTML = skillDimensionButton("project", "all", "全部项目", "", count("project", "all"), selectedProject)
+          + primaryProjects.map(projectBtn).join("")
+          + extraHtml
+          + noneHtml
+          + unknownHtml;
+      }
+      $("skill-project-note").textContent = loaded
+        ? (options.length ? `${options.length} 个项目 · 覆盖全局与项目私有，可与适用范围组合筛选` : "暂未声明所属项目")
+        : "等待项目上报";
       const catalog = skillInventoryTools();
       const primary = ["claude-code", "codex", "cursor", "openclaw"];
       const toolCount = (id) => count("tool", id);
@@ -13678,8 +13719,9 @@ DASHBOARD_HTML = r"""<!doctype html>
       const owner = skillOwnership(item, location);
       const ownerBadge = `<span class="skill-owner-badge ${owner.id}" title="${escapeHtml(owner.detail)}">${owner.label}${owner.source ? " · " + escapeHtml(owner.source) : ""}${owner.customized ? " · 本地定制" : ""}</span>`;
       const projects = skillProjects(item, location);
-      const projectBadges = effectiveSkillScope(item) === "project"
-        ? (projects.length ? projects.map((project) => `<span class="skill-project-badge" title="${escapeHtml(project.path || project.id)}">项目 · ${escapeHtml(project.name)}</span>`).join("") : '<span class="skill-project-badge unknown">项目待确认</span>') : "";
+      const projectBadges = projects.length
+        ? projects.map((project) => `<span class="skill-project-badge" title="${escapeHtml(project.path || project.id)}">项目 · ${escapeHtml(project.name)}</span>`).join("")
+        : (effectiveSkillScope(item) === "project" ? '<span class="skill-project-badge unknown">项目待确认</span>' : "");
       const devices = location === "other" ? [...new Set(skillInstallationPairs(item).filter((pair) => inventoryDeviceKey(pair.device_id) !== inventoryDeviceKey(currentClientId())).map((pair) => pair.device_name || pair.device_id))].map((name) => `<span>${escapeHtml(name)}</span>`).join("") : "";
       return ownerBadge + projectBadges + devices;
     }
@@ -13720,9 +13762,14 @@ DASHBOARD_HTML = r"""<!doctype html>
         if (filters.scope !== "all" && effectiveSkillScope(item) !== filters.scope) return false;
         if (filters.ownership && filters.ownership !== "all" && skillOwnership(item, location).id !== filters.ownership) return false;
         if (filters.project && filters.project !== "all") {
-          if (effectiveSkillScope(item) !== "project") return false;
           const projects = skillProjects(item, location);
-          if (filters.project === "unknown" ? projects.length > 0 : !projects.some((project) => project.id === filters.project)) return false;
+          if (filters.project === "none") {
+            if (projects.length > 0) return false;
+          } else if (filters.project === "unknown") {
+            if (effectiveSkillScope(item) !== "project" || projects.length > 0) return false;
+          } else if (!projects.some((project) => project.id === filters.project)) {
+            return false;
+          }
         }
         if (filters.sync === "pending" && Number(item.pending || 0) <= 0) return false;
         if (filters.sync === "clean" && Number(item.pending || 0) > 0) return false;
@@ -15089,7 +15136,6 @@ DASHBOARD_HTML = r"""<!doctype html>
     ["skill-inventory-search", "skill-inventory-sort", "skill-inventory-ownership-filter", "skill-inventory-project-filter", "skill-inventory-location-filter", "skill-inventory-central-filter", "skill-inventory-scope-filter", "skill-inventory-tool-filter", "skill-inventory-device-filter", "skill-inventory-sync-filter"].forEach((id) => {
       const element = $(id);
       if (element) element.addEventListener(id === "skill-inventory-search" ? "input" : "change", () => {
-        if (id === "skill-inventory-project-filter" && element.value !== "all") $("skill-inventory-scope-filter").value = "project";
         renderSkillInventoryFiltered();
       });
     });

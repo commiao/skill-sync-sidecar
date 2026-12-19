@@ -413,6 +413,30 @@ assert.equal(skillProjects({...pathProject,installations:[{device_id:'win',tool_
 assert.equal(skillProjects({...pathProject,installations:[{device_id:'win',tool_id:'codex',path:'/home/admin/clawd/skills/demo'}]},'local')[0].name,'clawd');
 // Identical display names are separate projects when paths differ.
 assert.equal(skillProjects({...self,projects:[{path:'/work/a/app'},{path:'/work/b/app'}]},'local').length,3);
+// Global skills with explicit project/projects declarations participate in project dimension orthogonally to scope.
+const globalAone = {
+  skill_id:'lib-aone-fix-bug-private', scope:'global',
+  central:{state:'published',scope:'global',projects:[{id:'aone',name:'Aone'},{id:'sd-server',name:'sd-server'}]},
+  installations:[{device_id:'win',tool_id:'codex',path:'/Users/mac/.codex/skills/lib-aone-fix-bug-private'}],
+};
+const globalPlain = {
+  skill_id:'plain-global', scope:'global',
+  central:{state:'published',scope:'global'},
+  installations:[{device_id:'win',tool_id:'codex',path:'/work/app/.codex/skills/plain-global'}],
+};
+const mergedKg = {
+  skill_id:'kg-use', scope:'global',
+  central:{state:'published',scope:'global',project:{id:'kg-hub',name:'kg-hub'}},
+  installations:[{device_id:'win',tool_id:'codex',project:{id:'kg-hub',name:'kg-hub',path:'/Users/mac/work-ai/kg-hub'}}],
+};
+assert.deepEqual(skillProjects(globalAone,'local').map(p=>p.id), ['aone','sd-server']);
+assert.deepEqual(skillProjects(globalPlain,'local'), [], 'path inference stays restricted to project-scoped skills');
+assert.deepEqual(skillProjects(mergedKg,'local'), [{id:'kg-hub',name:'kg-hub',path:'/Users/mac/work-ai/kg-hub'}]);
+assert.deepEqual(filter([globalAone,globalPlain,self],{project:'aone'}), ['lib-aone-fix-bug-private']);
+assert.deepEqual(filter([globalAone,globalPlain,self],{scope:'global',project:'aone'}), ['lib-aone-fix-bug-private']);
+assert.deepEqual(filter([globalAone,globalPlain,self],{scope:'project',project:'aone'}), []);
+assert.deepEqual(filter([globalAone,globalPlain,self],{project:'none'}), ['plain-global']);
+assert.deepEqual(filter([globalAone,globalPlain,self],{project:'unknown'}), []);
 console.log('scope, overlapping locations, tool-location relation, current-device identity, missing data and immutability verified');
 """
         done = subprocess.run([shutil.which("node"), "-e", "\n".join(functions) + script], capture_output=True, text=True)
@@ -455,6 +479,7 @@ async function fetch(url) {
         self.assertIn('aria-label="Skill 主要分类"', DASHBOARD_HTML)
         for dimension in ("scope", "ownership", "project", "tool"):
             self.assertIn('data-dimension="' + dimension + '"', DASHBOARD_HTML)
+        self.assertIn('id="skill-project-options"', DASHBOARD_HTML)
         for label in ("全局公共", "项目私有", "设备私有", "当前设备", "其他设备", "Skill 维护页签"):
             self.assertIn(label, DASHBOARD_HTML)
         row_start = DASHBOARD_HTML.index("    function renderSkillInventoryRow(")
@@ -550,6 +575,51 @@ assert.deepEqual(inventoryWithLiveLocal({items:[stale]}).items[0].installed_tool
         self.assertEqual(installation["ownership"],"third-party")
         self.assertEqual(installation["project_name"],"Vendor")
         self.assertNotIn("ownership",peer)  # Read-only transformation.
+
+    def test_global_skill_projects_metadata_preserved_by_scanner_and_inventory(self):
+        from skill_sync_sidecar.dashboard import _central_snapshot_skill_items, _skill_inventory_model
+        from skill_sync_sidecar.scanner import scan_skill
+        with TemporaryDirectory() as tmp:
+            skill_dir = Path(tmp).resolve() / "lib-aone-fix-bug-private"
+            skill_dir.mkdir()
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_text("# Fix bug\n", encoding="utf-8")
+            (skill_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "skill_id": "lib-aone-fix-bug-private",
+                        "scope": "global",
+                        "targets": ["claude-code", "codex"],
+                        "projects": [{"id": "aone", "name": "Aone"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            record = scan_skill("sidecar", skill_dir, skill_md)
+            self.assertEqual(record.scope, "global")
+            self.assertEqual(record.management.get("projects"), [{"id": "aone", "name": "Aone"}])
+            snapshot = Path(tmp) / "snapshot"
+            snapshot.mkdir()
+            (snapshot / "index.json").write_text(
+                json.dumps(
+                    {
+                        "skills": [
+                            {
+                                "skill_id": "lib-aone-fix-bug-private",
+                                "scope": "global",
+                                "targets": ["claude-code", "codex"],
+                                "projects": [{"id": "aone", "name": "Aone"}],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            records = _central_snapshot_skill_items(snapshot)
+        result = _skill_inventory_model([], central_skills=records, blocked_items=[])
+        items = {item["skill_id"]: item for item in result["items"]}
+        self.assertEqual(items["lib-aone-fix-bug-private"]["scope"], "global")
+        self.assertEqual(items["lib-aone-fix-bug-private"]["central"]["projects"], [{"id": "aone", "name": "Aone"}])
 
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute compact tool actions")
