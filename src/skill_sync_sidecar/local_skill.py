@@ -420,7 +420,7 @@ def _publication_manifest(record: SkillRecord) -> dict:
             "encryption": str((manifest.get("security") or {}).get("encryption", "none")),
         },
     }
-    for key in ("ownership", "provenance", "project", "project_id", "project_name", "project_path"):
+    for key in ("ownership", "provenance", "project", "projects", "project_id", "project_name", "project_path"):
         if key in manifest:
             data[key] = manifest[key]
     return data
