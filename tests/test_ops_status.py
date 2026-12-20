@@ -489,6 +489,75 @@ async function fetch(url) {
         self.assertNotIn('class="skill-inventory-local-install-buttons"', row)
         self.assertIn("skillToolCoverage(item)", row)
         self.assertIn("skillLocationBadges(item)", row)
+        self.assertNotIn("skill-more-tools", DASHBOARD_HTML)
+        self.assertIn("toggleSkillDimensionMore", DASHBOARD_HTML)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard dimension JavaScript")
+    def test_skill_dimension_more_expands_inline_without_details_wrap(self):
+        start = DASHBOARD_HTML.index("    function skillDimensionButton(")
+        end = DASHBOARD_HTML.index("    // Claude, Cursor and DeepSeek paths:", start)
+        snippet = DASHBOARD_HTML[start:end]
+        script = r"""
+const assert = require('node:assert/strict');
+const escapeHtml = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const text = (v) => v == null || v === '' ? '-' : String(v);
+const renderSkillManagementTabs = () => {};
+const skillInventoryTools = () => [
+  {id:'claude-code',label:'Claude'},{id:'codex',label:'Codex'},{id:'cursor',label:'Cursor'},{id:'openclaw',label:'OpenClaw'},
+  {id:'qoder',label:'Qoder'},{id:'doubao',label:'豆包'},{id:'workbuddy',label:'WorkBuddy'},
+];
+let activeFilters = {location:'local',scope:'all',ownership:'all',central:'all',project:'all',tool:'all'};
+const skillInventoryFilters = () => ({...activeFilters});
+const skillInventoryPresence = () => ({local:true});
+const skillProjects = (item) => item.projects || [];
+const filterSkillInventoryItems = (items, f) => items.filter((it) => {
+  if (f.project === 'all') return true;
+  if (f.project === 'none') return !(it.projects && it.projects.length);
+  if (f.project === 'unknown') return false;
+  return (it.projects || []).some((p) => p.id === f.project);
+});
+const els = {
+  'skill-scope-options': {innerHTML:''},
+  'skill-ownership-options': {innerHTML:''},
+  'skill-publication-options': {innerHTML:''},
+  'skill-inventory-central-filter': {options:[{value:'all',label:'全部状态'}]},
+  'skill-inventory-project-filter': {innerHTML:'', value:'all'},
+  'skill-project-options': {innerHTML:''},
+  'skill-project-note': {textContent:'', hidden:false},
+  'skill-tool-options': {innerHTML:''},
+};
+const $ = (id) => els[id];
+const items = [
+  ...Array.from({length:9}, (_, i) => ({skill_id:'p'+i, projects:[{id:`proj-${i+1}`, name:`Proj${i+1}`}]})),
+  {skill_id:'common-1', projects:[]},
+];
+let currentSkillInventoryModel = {items};
+
+renderSkillDimensions(items);
+assert.equal(els['skill-project-note'].hidden, true);
+assert.ok(!els['skill-project-options'].innerHTML.includes('<details'));
+assert.ok(els['skill-project-options'].innerHTML.includes('更多项目 (4) ▾'));
+assert.ok(els['skill-project-options'].innerHTML.includes('通用 / 未归属'));
+assert.ok(!els['skill-project-options'].innerHTML.includes('Proj9'));
+assert.ok(els['skill-tool-options'].innerHTML.includes('更多工具 (3) ▾'));
+assert.ok(!els['skill-tool-options'].innerHTML.includes('Qoder'));
+
+toggleSkillDimensionMore('project');
+assert.ok(els['skill-project-options'].innerHTML.includes('Proj9'));
+assert.ok(els['skill-project-options'].innerHTML.includes('收起 ▴'));
+assert.ok(els['skill-project-options'].innerHTML.includes('aria-expanded="true"'));
+
+activeFilters.project = 'proj-9';
+toggleSkillDimensionMore('project');
+assert.ok(els['skill-project-options'].innerHTML.includes('Proj9'));
+assert.ok(els['skill-project-options'].innerHTML.includes('更多项目 (3) ▾'));
+
+toggleSkillDimensionMore('tool');
+assert.ok(els['skill-tool-options'].innerHTML.includes('Qoder'));
+assert.ok(els['skill-tool-options'].innerHTML.includes('收起 ▴'));
+"""
+        done = subprocess.run([shutil.which("node"), "-e", snippet + "\n" + script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to execute dashboard tab JavaScript")
