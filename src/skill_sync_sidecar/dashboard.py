@@ -6519,9 +6519,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skills-heading-actions button { white-space: nowrap; min-width: 88px; }
     .skills-sync-notice { position: absolute; right: 116px; top: 9px; width: auto; max-width: 48%; margin: 0; padding: 8px 11px; font-size: 12px; font-weight: 500; }
     .skill-dimensions { background: #fff; border: 1px solid #e4e8ef; border-radius: 14px; padding: 0 16px; margin-bottom: 0; }
-    .skill-dimension { display: flex; min-width: 0; gap: 20px; align-items: center; border: 0; margin: 0; padding: 10px 0; }
+    .skill-dimension { display: flex; min-width: 0; gap: 20px; align-items: flex-start; border: 0; margin: 0; padding: 10px 0; }
     .skill-dimension + .skill-dimension { border-top: 1px solid #f0f2f5; }
-    .skill-dimension legend { float: left; width: 76px; flex: 0 0 76px; padding: 0; font-size: 13px; font-weight: 700; color: #667085; }
+    .skill-dimension legend { float: left; width: 76px; flex: 0 0 76px; padding: 0; font-size: 13px; font-weight: 700; line-height: 34px; color: #667085; }
     .skill-dimension-options { display: flex; flex: 1; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
     .skill-dimension-option { display: flex; align-items: center; gap: 16px; min-height: 34px; padding: 6px 10px; border: 1px solid transparent; background: #f7f8fa; color: #475467; text-align: left; border-radius: 8px; }
     .skill-dimension-option > span { display: flex; flex-direction: column; gap: 3px; }
@@ -6530,8 +6530,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-dimension-option b { min-width: 18px; font-size: 12px; font-weight: 500; color: #8290a2; text-align: right; }
     .skill-dimension-option.active { border-color: #b4cff7; background: #edf4ff; color: #245eb7; }
     .skill-dimension-option.active b { color: #245eb7; }
-    .skill-dimension-option:focus-visible, .skill-more-tools summary:focus-visible { outline: 2px solid #3978d7; outline-offset: 2px; }
+    .skill-dimension-option:focus-visible, .skill-dimension-more:focus-visible { outline: 2px solid #3978d7; outline-offset: 2px; }
     .skill-dimension[data-dimension="scope"] { padding: 3px 0 0; }
+    .skill-dimension[data-dimension="scope"] legend { line-height: 42px; }
     .skill-dimension[data-dimension="scope"] .skill-dimension-options { align-items: stretch; gap: 6px; }
     .skill-dimension[data-dimension="scope"] .skill-dimension-option { position: relative; border-radius: 0; background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 10px 13px; }
     .skill-dimension[data-dimension="scope"] .skill-dimension-option.active { color: #2469cc; border-bottom-color: #3978d7; background: #f4f8ff; }
@@ -6544,9 +6545,9 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-dimensions select:not([hidden]) { height: 36px; max-width: 100%; padding: 0 28px 0 10px; border: 1px solid #d9e0e8; border-radius: 8px; background: #fff; color: #475467; font: inherit; font-size: 12px; }
     .skill-filter-pair select { flex: 1; min-width: 0; width: 180px; }
     .skill-dimension-toolbar { flex-wrap: wrap; border-top: 1px solid #f0f2f5; padding: 12px 0; }
-    .skill-more-tools summary { cursor: pointer; padding: 9px 11px; color: #667085; font-size: 12px; white-space: nowrap; }
-    .skill-more-tools > div { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
-    .skill-more-tools[open] { flex-basis: 100%; }
+    .skill-dimension-more { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 6px 11px; border: 1px dashed #cfd7e3; border-radius: 8px; background: #fff; color: #5c687a; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+    .skill-dimension-more:hover { border-color: #9dc0f5; color: #245eb7; background: #f5f9ff; }
+    .skill-dimension-more[aria-expanded="true"] { border-style: solid; border-color: #d6e2f5; background: #f7faff; color: #3662a8; }
     .skill-location-badge { background: #f3f5f8; color: #667085; padding: 3px 7px; border-radius: 5px; font-size: 11px; }
     .skill-location-unreported { font-size: 11px; color: #929dad; }
     .skill-inventory-row { grid-template-columns: 18px 40px minmax(0, 1fr) 142px 320px; min-height: 98px; gap: 14px; padding: 16px; }
@@ -6588,9 +6589,10 @@ DASHBOARD_HTML = r"""<!doctype html>
       .skills-sync-notice { padding: 7px 9px; font-size: 11px; }
       .skill-dimensions { padding: 0 11px; }
       .skill-dimension { display: block; padding: 9px 0; }
-      .skill-dimension legend { float: none; width: auto; font-size: 11px; margin: 0 0 7px; }
+      .skill-dimension legend, .skill-dimension[data-dimension="scope"] legend { float: none; width: auto; font-size: 11px; line-height: 1.4; margin: 0 0 7px; }
       .skill-dimension-options { gap: 6px; }
       .skill-dimension-option { min-height: 32px; padding: 6px 8px; gap: 7px; flex: 0 1 auto; }
+      .skill-dimension-more { min-height: 32px; padding: 6px 9px; font-size: 12px; }
       .skill-dimension-option strong { font-size: 12px; }
       .skill-dimension-option small { display: none; }
       .skill-dimension[data-dimension="scope"] .skill-dimension-option { flex: 0 1 auto; padding: 7px; gap: 7px; }
@@ -6612,7 +6614,8 @@ DASHBOARD_HTML = r"""<!doctype html>
     .skill-location-tabs button[aria-selected="true"] { color:#2469cc; border-bottom-color:#3978d7; background:#f0f6ff; }
     .skill-location-tabs button b { font-size:12px; font-weight:500; }
     .skill-location-context { color:#6c788a; font-size:12px; margin:12px 0 16px; }
-    .skill-project-note { color:#8a94a2; font-size:11px; }
+    .skill-project-note { color:#8a94a2; font-size:11px; line-height:34px; white-space:nowrap; }
+    .skill-project-note[hidden] { display:none; }
     #skill-inventory-project-filter { max-width:min(520px,100%); min-width:160px; }
     .skill-inventory-meta { flex-wrap:wrap; }
     .skill-inventory-meta .skill-owner-badge.self { color:#236cbd; background:#eff6ff; border-color:#cfe1fb; }
@@ -7032,7 +7035,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             <legend>所属项目</legend>
             <div id="skill-project-options" class="skill-dimension-options" role="group" aria-label="所属项目分类"></div>
             <select id="skill-inventory-project-filter" aria-label="所属项目" hidden><option value="all">全部项目</option></select>
-            <span id="skill-project-note" class="skill-project-note"></span>
+            <span id="skill-project-note" class="skill-project-note" hidden></span>
           </fieldset>
           <fieldset class="skill-dimension" data-dimension="tool">
             <legend>工具</legend>
@@ -13181,6 +13184,18 @@ DASHBOARD_HTML = r"""<!doctype html>
       return `<button type="button" class="skill-dimension-option${active ? " active" : ""}" data-dimension="${escapeHtml(dimension)}" data-value="${escapeHtml(value)}" aria-pressed="${active}" onclick="selectSkillDimension(this.dataset.dimension, this.dataset.value)"><span><strong>${escapeHtml(label)}</strong>${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</span><b>${escapeHtml(text(count))}</b></button>`;
     }
 
+    const skillDimensionExpanded = { project: false, tool: false };
+
+    function toggleSkillDimensionMore(dimension) {
+      skillDimensionExpanded[dimension] = !skillDimensionExpanded[dimension];
+      renderSkillDimensions((currentSkillInventoryModel || {}).items || []);
+    }
+
+    function skillDimensionMoreButton(dimension, expanded, hiddenCount, expandLabel) {
+      const label = expanded ? "收起 ▴" : `${expandLabel} (${hiddenCount}) ▾`;
+      return `<button type="button" class="skill-dimension-more" data-dimension="${escapeHtml(dimension)}" aria-expanded="${expanded}" onclick="toggleSkillDimensionMore(this.dataset.dimension)">${escapeHtml(label)}</button>`;
+    }
+
     function renderSkillDimensions(items) {
       const filters = skillInventoryFilters();
       const loaded = currentSkillInventoryModel !== null;
@@ -13224,35 +13239,56 @@ DASHBOARD_HTML = r"""<!doctype html>
       if (!projectControl.value) projectControl.value = "all";
       const selectedProject = projectControl.value;
       if (projectOptionsEl) {
-        const primaryProjects = options.slice(0, 6);
-        const extraProjects = options.slice(6);
+        const primaryProjects = options.slice(0, 5);
+        const extraProjects = options.slice(5);
         const projectBtn = (project) => skillDimensionButton("project", project.id, project.name, "", projectCount(project.id), selectedProject);
-        const extraHtml = extraProjects.length
-          ? `<details class="skill-more-tools"${extraProjects.some((project) => project.id === selectedProject) ? " open" : ""}><summary>更多项目 (${extraProjects.length})</summary><div>${extraProjects.map(projectBtn).join("")}</div></details>`
+        const projectExpanded = Boolean(skillDimensionExpanded.project);
+        const visibleExtraProjects = projectExpanded
+          ? extraProjects
+          : extraProjects.filter((project) => project.id === selectedProject);
+        const hiddenProjectCount = extraProjects.length - visibleExtraProjects.length;
+        const moreProjectsHtml = (extraProjects.length && (projectExpanded || hiddenProjectCount > 0))
+          ? skillDimensionMoreButton("project", projectExpanded, hiddenProjectCount, "更多项目")
           : "";
         const noneHtml = (options.length || selectedProject === "none")
-          ? skillDimensionButton("project", "none", "未归属", "通用", noneCount, selectedProject)
+          ? skillDimensionButton("project", "none", "通用 / 未归属", "", noneCount, selectedProject)
           : "";
         const unknownHtml = ((loaded && Number(unknownCount) > 0) || selectedProject === "unknown")
           ? skillDimensionButton("project", "unknown", "项目待确认", "", unknownCount, selectedProject)
           : "";
+        const emptyProjectNote = !loaded
+          ? '<span class="skill-project-note">等待项目上报</span>'
+          : (!options.length ? '<span class="skill-project-note">暂未声明所属项目</span>' : "");
         projectOptionsEl.innerHTML = skillDimensionButton("project", "all", "全部项目", "", count("project", "all"), selectedProject)
           + primaryProjects.map(projectBtn).join("")
-          + extraHtml
+          + visibleExtraProjects.map(projectBtn).join("")
           + noneHtml
-          + unknownHtml;
+          + unknownHtml
+          + moreProjectsHtml
+          + emptyProjectNote;
       }
-      $("skill-project-note").textContent = loaded
-        ? (options.length ? `${options.length} 个项目 · 覆盖全局与项目私有，可与适用范围组合筛选` : "暂未声明所属项目")
-        : "等待项目上报";
+      const projectNoteEl = $("skill-project-note");
+      if (projectNoteEl) {
+        projectNoteEl.textContent = "";
+        projectNoteEl.hidden = true;
+      }
       const catalog = skillInventoryTools();
       const primary = ["claude-code", "codex", "cursor", "openclaw"];
       const toolCount = (id) => count("tool", id);
       const toolButton = (tool) => skillDimensionButton("tool", tool.id, tool.label, "", toolCount(tool.id), filters.tool);
       const extra = catalog.filter((tool) => !primary.includes(tool.id));
+      const toolExpanded = Boolean(skillDimensionExpanded.tool);
+      const visibleExtraTools = toolExpanded
+        ? extra
+        : extra.filter((tool) => tool.id === filters.tool);
+      const hiddenToolCount = extra.length - visibleExtraTools.length;
+      const moreToolsHtml = (extra.length && (toolExpanded || hiddenToolCount > 0))
+        ? skillDimensionMoreButton("tool", toolExpanded, hiddenToolCount, "更多工具")
+        : "";
       tools.innerHTML = skillDimensionButton("tool", "all", "全部工具", "", toolCount("all"), filters.tool)
         + primary.map((id) => catalog.find((tool) => tool.id === id)).filter(Boolean).map(toolButton).join("")
-        + `<details class="skill-more-tools"${extra.some((tool) => tool.id === filters.tool) ? " open" : ""}><summary>更多工具</summary><div>${extra.map(toolButton).join("")}</div></details>`;
+        + visibleExtraTools.map(toolButton).join("")
+        + moreToolsHtml;
     }
 
     // Claude, Cursor and DeepSeek paths: Simple Icons 16.40.0, CC0-1.0.
