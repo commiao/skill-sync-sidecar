@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from skill_sync_sidecar import cli
 from skill_sync_sidecar.config import ConfigError
-from skill_sync_sidecar.dashboard import _compact_project_visibility, _handler_factory
+from skill_sync_sidecar.dashboard import _handler_factory, build_dashboard_summary
 from skill_sync_sidecar.fanout import FanoutScheduler, FanoutTool
 from skill_sync_sidecar.local_only import (
     build_local_only_fanout_plan,
@@ -352,39 +352,21 @@ class ObserveAndProjectVisibilityTest(unittest.TestCase):
         self.assertEqual(report["summary"]["per_tool_counts"]["claude-code"], {"project": 1, "global": 3, "total": 4})
         self.assertEqual(report["summary"]["per_tool_counts"]["cursor"], {"project": 0, "global": 1, "total": 1})
 
-        # 测试 /api/project-skills HTTP 接口
+        # 底层 build_projects_visibility 仍保留给 CLI 使用
         overview = build_projects_visibility(
             canonical_root=self.canonical,
             local_only_root=self.local_only,
             state_dir=self.state,
             tools=self.tools,
         )
-        compact = _compact_project_visibility(overview)
-        compact_twice = _compact_project_visibility(compact)
-        self.assertEqual(compact["project_count"], 1)
-        self.assertEqual(len(compact["local_only_skills"]), 1)
-        self.assertEqual(len(compact["projects"][0]["relevant_global_skills"]), 2)
-        self.assertEqual(
-            compact_twice["projects"][0]["relevant_global_skills"],
-            compact["projects"][0]["relevant_global_skills"],
-        )
+        self.assertEqual(overview["project_count"], 1)
+        self.assertEqual(len(overview["local_only_skills"]), 1)
 
-        handler = _handler_factory(
-            status_provider=lambda: {"ok": True, "dashboard": {"project_visibility": compact}},
-            project_skills_provider=lambda pid, proot, ex: (
-                inspect_project_skills(
-                    pid,
-                    project_root=Path(proot) if proot else None,
-                    canonical_root=self.canonical,
-                    local_only_root=self.local_only,
-                    state_dir=self.state,
-                    extra_dirs=ex,
-                    tools=self.tools,
-                )
-                if (pid or proot)
-                else overview
-            ),
-        )
+        # 看板「按项目查看」页签与 /api/project-skills 接口已整体移除
+        summary = build_dashboard_summary({"ok": True, "dashboard": {"project_visibility": overview}})
+        self.assertNotIn("project_visibility", summary["dashboard"])
+
+        handler = _handler_factory(status_provider=lambda: {"ok": True, "dashboard": {}})
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -394,10 +376,22 @@ class ObserveAndProjectVisibilityTest(unittest.TestCase):
         conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
         conn.request("GET", "/api/project-skills?project_id=company-repo")
         resp = conn.getresponse()
-        self.assertEqual(resp.status, 200)
-        body = json.loads(resp.read().decode("utf-8"))
-        self.assertEqual(body["project_id"], "company-repo")
-        self.assertEqual(len(body["project_skills"]), 3)
+        resp.read()
+        self.assertEqual(resp.status, 404)
+
+        conn.request("HEAD", "/api/project-skills")
+        head_resp = conn.getresponse()
+        head_resp.read()
+        self.assertEqual(head_resp.status, 404)
+
+        conn.request("GET", "/")
+        home_resp = conn.getresponse()
+        home_html = home_resp.read().decode("utf-8")
+        self.assertEqual(home_resp.status, 200)
+        self.assertNotIn("project-visibility-panel", home_html)
+        self.assertNotIn('data-dashboard-tab="projects"', home_html)
+        self.assertNotIn("sidebar-projects-count", home_html)
+        self.assertNotIn("/api/project-skills", home_html)
         conn.close()
 
         # 测试 CLI project-skills --json
